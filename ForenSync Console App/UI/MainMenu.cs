@@ -1,4 +1,6 @@
 ﻿using ForenSync_Console_App.UI.MainMenuOptions;
+using ForenSync_Console_App.UI.MainMenuOptions.PrepareTransfer_SubMenu;
+using ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu;
 using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using System;
@@ -115,11 +117,15 @@ namespace ForenSync_Console_App.UI
                 "🛠️ Tools",
                 "💻 Device Info",
                 "📜 Acquisition History & Chain of Custody",
-                role == "admin" ? "👤 User Management" : "[grey]👤 User Management (disabled)[/]",
+                role == "admin" ? "👤 Update User Access" : "[grey]👤 Update User Access (disabled)[/]",
+                role == "admin" && !string.IsNullOrWhiteSpace(caseId)
+                ? "📦 Prepare Case for Transfer"
+                : "[grey]📦 Prepare Case for Transfer (disabled)[/]",
                 "🔑 Change My Password",
                 "❓ Help",
                 "🚪 Exit"
             };
+
 
             var choice = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
@@ -146,19 +152,29 @@ namespace ForenSync_Console_App.UI
                     AcquisitionHistory.Show(caseId, userId, isNewCase);
                     break;
 
-                case "👤 User Management":
+                case "👤 Update User Access":
                     if (role != "admin")
                     {
                         AnsiConsole.MarkupLine("[red]❌ Access denied. Admins only.[/]");
                         Console.ReadLine();
-                        Show(caseId, userId, false); // reload menu
+                        Show(caseId, userId, false);
                         return;
                     }
-                    UserManagement.Show(caseId, userId, isNewCase);
+                    SyncUser.Render(caseId, userId); // ✅ Now correctly references your module
                     break;
 
-                case "[grey]👤 User Management (disabled)[/]":
+                case "[grey]👤 Update User Access (disabled)[/]":
                     AnsiConsole.MarkupLine("[red]❌ This option is disabled for non-admin users.[/]");
+                    Console.ReadLine();
+                    Show(caseId, userId, false);
+                    return;
+
+                case "📦 Prepare Case for Transfer":
+                    PrepCaseFolderTransfer.Render(caseId, userId);
+                    break;
+
+                case "[grey]📦 Prepare Case for Transfer (disabled)[/]":
+                    AnsiConsole.MarkupLine("[red]❌ This option is disabled. No active case present.[/]");
                     Console.ReadLine();
                     Show(caseId, userId, false);
                     return;

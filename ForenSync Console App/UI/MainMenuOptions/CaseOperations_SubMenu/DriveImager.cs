@@ -30,6 +30,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             var outputPath = Path.Combine(casePath, outputName);
 
             var rawPath = $"\\\\.\\{selectedDrive.Substring(0, 2)}"; // e.g., "C:"
+
             ImageVolume(rawPath, outputPath, caseId, userId);
         }
 
@@ -196,14 +197,22 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
 
         private static void LogToDatabase(string caseId, string type, string tool, string outputPath, string hash)
         {
+
+            string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            string outputPathRelative = outputPath.Replace(AppContext.BaseDirectory, "").TrimStart(Path.DirectorySeparatorChar);
+
+            string canonicalEntry = $"{caseId}|{type}|{tool}|{outputPathRelative}|{hash}|{createdAt}";
+            string entryHash = ComputeSha256(canonicalEntry);
+
             string basePath = AppContext.BaseDirectory;
             string dbPath = Path.Combine(basePath, "forensync.db");
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
 
             string sql = @"
-        INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at)
-        VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at);";
+                INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash);";
+
 
             using var cmd = new SqliteCommand(sql, connection);
             cmd.Parameters.AddWithValue("@case_id", caseId);
@@ -212,6 +221,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             cmd.Parameters.AddWithValue("@output_path", outputPath);
             cmd.Parameters.AddWithValue("@hash", hash);
             cmd.Parameters.AddWithValue("@created_at", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            cmd.Parameters.AddWithValue("@entry_hash", entryHash);
 
             cmd.ExecuteNonQuery();
         }
@@ -228,5 +238,14 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             var principal = new WindowsPrincipal(identity);
             return principal.IsInRole(WindowsBuiltInRole.Administrator);
         }
+
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+        }
+
     }
 }

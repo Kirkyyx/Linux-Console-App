@@ -104,16 +104,32 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
 
+            string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", "Captured Memory", filename);
+            string createdAt = DateTime.Now.ToString("o");
+
+            string canonicalEntry = $"{caseId}|memory capture|ForenSync | WinPmem|{outputPathRelative}|{hash}|{createdAt}";
+            string entryHash = ComputeSha256(canonicalEntry);
+
+            static string ComputeSha256(string input)
+            {
+                using var sha256 = SHA256.Create();
+                byte[] bytes = Encoding.UTF8.GetBytes(input);
+                byte[] hashBytes = sha256.ComputeHash(bytes);
+                return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+            }
+
             using var command = connection.CreateCommand();
             command.CommandText = @"
-                INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at)
-                VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at)";
+                INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
             command.Parameters.AddWithValue("@case_id", caseId);
             command.Parameters.AddWithValue("@type", "memory capture");
             command.Parameters.AddWithValue("@tool", "ForenSync | WinPmem");
-            command.Parameters.AddWithValue("@output_path", Path.Combine("Cases", caseId, "Evidence", "Captured Memory", filename));
+            command.Parameters.AddWithValue("@output_path", outputPathRelative);
             command.Parameters.AddWithValue("@hash", hash);
-            command.Parameters.AddWithValue("@created_at", DateTime.Now);
+            command.Parameters.AddWithValue("@created_at", createdAt);
+            command.Parameters.AddWithValue("@entry_hash", entryHash);
+
 
             command.ExecuteNonQuery();
             //log to audit trail

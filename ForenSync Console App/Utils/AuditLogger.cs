@@ -1,5 +1,7 @@
 ﻿using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace ForenSync.Utils
@@ -28,27 +30,39 @@ namespace ForenSync.Utils
         {
             try
             {
+                string createdAt = DateTime.UtcNow.ToString("o");
+                string canonical = $"{userId}|{action}|{createdAt}|{context ?? ""}";
+                string auditHash = ComputeSha256(canonical);
+
                 string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
                 var command = connection.CreateCommand();
                 command.CommandText = @"
-                    INSERT INTO audit_trail (user_id, action, created_at, context)
-                    VALUES ($userId, $action, $createdAt, $context);";
+                    INSERT INTO audit_trail (user_id, action, created_at, context, audit_hash)
+                    VALUES ($userId, $action, $createdAt, $context, $auditHash);";
 
                 command.Parameters.AddWithValue("$userId", userId);
                 command.Parameters.AddWithValue("$action", action.ToString());
-                command.Parameters.AddWithValue("$createdAt", DateTime.UtcNow.ToString("o"));
+                command.Parameters.AddWithValue("$createdAt", createdAt);
                 command.Parameters.AddWithValue("$context", context ?? "");
+                command.Parameters.AddWithValue("$auditHash", auditHash);
 
                 command.ExecuteNonQuery();
             }
             catch (Exception ex)
             {
-                // Optional: log to fallback file or console for diagnostics
                 Console.Error.WriteLine($"[AuditLogger] Failed to log action: {ex.Message}");
             }
+        }
+
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hash = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
     }
 }

@@ -13,7 +13,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
    
         public static void Show(string caseId, string userId, bool isNewCase) // isNewCase indicates if this is a new case or not
         {
-            Console.Clear();
+            AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
             if (isNewCase) // Show summary only for new cases 
@@ -93,11 +93,12 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                         "🔙 Back to Main Menu"
                     }));
 
+
                 switch (choice)
                 {
                     case "📁 View Cases":
                         AnsiConsole.MarkupLine($"[yellow]→ Viewing cases for [bold]{caseId}[/][/]");
-                        CaseOperations_SubMenu.CaseViewer.Show();
+                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId);
                         Show(caseId, userId, isNewCase);
                         break;
 
@@ -168,7 +169,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 {
                     case "📁 View Cases":
                         AnsiConsole.MarkupLine($"[yellow]→ Viewing cases for [bold]{caseId}[/][/]");
-                        CaseOperations_SubMenu.CaseViewer.Show();
+                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId);
                         Show(caseId, userId, isNewCase);
                         break;
 

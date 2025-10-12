@@ -116,11 +116,7 @@ namespace ForenSync_Console_App.UI
                 "🧭 Case Operations",
                 "🛠️ Tools",
                 "💻 Device Info",
-                "📜 Acquisition History & Chain of Custody",
                 role == "admin" ? "👤 Update User Access" : "[grey]👤 Update User Access (disabled)[/]",
-                role == "admin" && !string.IsNullOrWhiteSpace(caseId)
-                ? "📦 Prepare Case for Transfer"
-                : "[grey]📦 Prepare Case for Transfer (disabled)[/]",
                 "🔑 Change My Password",
                 "❓ Help",
                 "🚪 Exit"
@@ -148,10 +144,6 @@ namespace ForenSync_Console_App.UI
                     DeviceInfo.Show(caseId, userId, isNewCase);
                     break;
 
-                case "📜 Acquisition History & Chain of Custody":
-                    AcquisitionHistory.Show(caseId, userId, isNewCase);
-                    break;
-
                 case "👤 Update User Access":
                     if (role != "admin")
                     {
@@ -169,16 +161,6 @@ namespace ForenSync_Console_App.UI
                     Show(caseId, userId, false);
                     return;
 
-                case "📦 Prepare Case for Transfer":
-                    PrepCaseFolderTransfer.Render(caseId, userId);
-                    break;
-
-                case "[grey]📦 Prepare Case for Transfer (disabled)[/]":
-                    AnsiConsole.MarkupLine("[red]❌ This option is disabled. No active case present.[/]");
-                    Console.ReadLine();
-                    Show(caseId, userId, false);
-                    return;
-
                 case "🔑 Change My Password":
                     ChangePassword.Render(userId); // ✅ You’ll implement this next
                     break;
@@ -188,7 +170,7 @@ namespace ForenSync_Console_App.UI
                     break;
 
                 case "🚪 Exit":
-                    Console.Clear();
+                    AnsiConsole.Clear();
                     AsciiTitle.Render("ForenSync");
 
                     AnsiConsole.MarkupLine("[yellow]⚠️ Are you sure you want to exit this case session?[/]");
@@ -198,7 +180,7 @@ namespace ForenSync_Console_App.UI
 
                     if (confirm == ConsoleKey.D1)
                     {
-                        Console.Clear();
+                        AnsiConsole.Clear();
                         AnsiConsole.MarkupLine("[green]🔄 Returning to login screen...[/]");
                         System.Threading.Thread.Sleep(1500); // Optional UX pause
                         LoginPage.PromptCredentials(); // ✅ Return to login

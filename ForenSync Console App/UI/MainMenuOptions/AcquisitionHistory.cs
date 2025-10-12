@@ -12,7 +12,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
     {
         public static void Show(string caseId, string userId, bool isNewCase)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
             if (isNewCase) // Show summary only for new cases 

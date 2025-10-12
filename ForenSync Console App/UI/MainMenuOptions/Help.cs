@@ -12,7 +12,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
     {
         public static void Show(string caseId, string userId, bool isNewCase)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
             if (isNewCase) // Show summary only for new cases 
@@ -77,11 +77,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             var choice = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title("[white]Select an option:[/]")
-                    .PageSize(3)
+                    .PageSize(4) // ⬅️ Increase page size to fit 4 options
                     .AddChoices(new[]
                     {
                         "📖 View Documentation",
                         "💬 Contact Support",
+                        "ℹ️ About ForenSync",       // ✅ Add this line
+                        "📜 View Terms of Use",
                         "🔙 Back to Main Menu"
                     }));
 
@@ -94,6 +96,16 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 case "💬 Contact Support":
                     Help_SubMenu.ContactSupport.Show();
                     Show(caseId, userId, isNewCase);
+                    break;
+                case "ℹ️ About ForenSync":
+                    Help_SubMenu.About.Show();
+                    Show(caseId, userId, isNewCase);
+                    break;
+                case "📜 View Terms of Use":
+                    Help_SubMenu.TermsOfUse.Show();
+                    Show(caseId, userId, isNewCase);
+                    break;
+
 
                     break;
                 case "🔙 Back to Main Menu":

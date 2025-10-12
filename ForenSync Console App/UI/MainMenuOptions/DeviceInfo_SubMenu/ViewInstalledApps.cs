@@ -1,10 +1,12 @@
-﻿using Spectre.Console;
+﻿using ForenSync.Utils;
+using Microsoft.Data.Sqlite;
+using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Management;
 using System.Text;
-using ForenSync.Utils;
+using System.Security.Cryptography;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
 {
@@ -12,7 +14,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
     {
         public static void Show(string currentCasePath, string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("Installed Applications");
 
             var apps = new List<ManagementObject>();
@@ -44,7 +47,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                         AuditLogger.Log(userId, AuditAction.ViewUserConfig, $"Failed to retrieve installed applications: {ex.Message}");
                     }
                 });
-
+            Console.CursorVisible = false;
             if (apps.Count == 0)
             {
                 AnsiConsole.MarkupLine("[red]No installed applications found.[/]");
@@ -101,7 +104,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                 .BorderStyle(new Style(Color.Blue)));
 
             AnsiConsole.MarkupLine("\n[green][[S]][/]: Save snapshot   [green][[Esc]][/]: Return to Device Info");
-
+            Console.CursorVisible = false;
             var key = EvidenceWriter.TryReadKey();
             if (key?.Key == ConsoleKey.S)
             {
@@ -109,14 +112,58 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                 {
                     AnsiConsole.MarkupLine("\n[red]⚠️ No active case detected. This session is not linked to any case.[/]");
                     AnsiConsole.MarkupLine("[grey]Press [bold]Enter[/] to return to Device Info.[/]");
+                    Console.CursorVisible = false;
                     Console.ReadKey(true);
                     DeviceInfo.Show(null, userId, false);
                     return;
                 }
 
-                EvidenceWriter.SaveToEvidence(currentCasePath, sb.ToString(), "user_accounts_snapshot");
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, "Saved: user_accounts_snapshot");
+                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
+                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
+                Directory.CreateDirectory(evidenceDir);
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string filename = $"installed_apps_snapshot_{timestamp}.txt";
+                string fullPath = Path.Combine(evidenceDir, filename);
+                File.WriteAllText(fullPath, sb.ToString());
+
+                string hash;
+                using (var sha256 = SHA256.Create())
+                using (var stream = File.OpenRead(fullPath))
+                {
+                    byte[] hashBytes = sha256.ComputeHash(stream);
+                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
+                string createdAt = DateTime.Now.ToString("o");
+                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewInstalledApps|{outputPathRelative}|{hash}|{createdAt}";
+                string entryHash = ComputeSha256(canonicalEntry);
+
+                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = @"
+                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                    VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
+                command.Parameters.AddWithValue("@case_id", caseId);
+                command.Parameters.AddWithValue("@type", "snapshot");
+                command.Parameters.AddWithValue("@tool", "ForenSync | ViewInstalledApps");
+                command.Parameters.AddWithValue("@output_path", outputPathRelative);
+                command.Parameters.AddWithValue("@hash", hash);
+                command.Parameters.AddWithValue("@created_at", createdAt);
+                command.Parameters.AddWithValue("@entry_hash", entryHash);
+                command.ExecuteNonQuery();
+
+                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
+
+                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
+                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
+                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
             }
+
         }
 
         private static string FormatDate(string raw)
@@ -137,5 +184,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
             var palette = new[] { Color.Green, Color.Blue, Color.Yellow, Color.Magenta1, Color.Cyan1, Color.Orange1 };
             return palette[index % palette.Length];
         }
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+        }
+
     }
 }

@@ -13,7 +13,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
     {
         public static void Show()
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("USB Devices / Removable Media");
 
             List<ManagementObject> devices = new();

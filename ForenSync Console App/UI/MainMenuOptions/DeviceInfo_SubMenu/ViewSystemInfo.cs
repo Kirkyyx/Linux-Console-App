@@ -1,8 +1,11 @@
 ﻿using System;
 using System.Linq;
 using System.Text;
+using System.IO;
+using System.Security.Cryptography;
 using Spectre.Console;
 using System.Management;
+using Microsoft.Data.Sqlite;
 using ForenSync.Utils;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
@@ -11,7 +14,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
     {
         public static void Show(string currentCasePath, string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("System Information");
 
             var table = new Table()
@@ -24,7 +28,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
 
             try
             {
-                // Computer System
                 foreach (var sys in new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem").Get())
                 {
                     AddRow(table, sb, "Machine Name", sys["Name"]);
@@ -34,7 +37,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     AddRow(table, sb, "Total Physical Memory", FormatBytes(sys["TotalPhysicalMemory"]?.ToString()));
                 }
 
-                // Operating System
                 foreach (var os in new ManagementObjectSearcher("SELECT * FROM Win32_OperatingSystem").Get())
                 {
                     AddRow(table, sb, "OS Name", os["Caption"]);
@@ -45,7 +47,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     AddRow(table, sb, "System Uptime", FormatUptime(os["LastBootUpTime"]?.ToString()));
                 }
 
-                // Processor
                 foreach (var cpu in new ManagementObjectSearcher("SELECT * FROM Win32_Processor").Get())
                 {
                     AddRow(table, sb, "CPU Name", cpu["Name"]);
@@ -54,7 +55,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     AddRow(table, sb, "Architecture", cpu["Architecture"]);
                 }
 
-                // BIOS
                 foreach (var bios in new ManagementObjectSearcher("SELECT * FROM Win32_BIOS").Get())
                 {
                     var biosVersion = string.Join(", ", (string[])bios["BIOSVersion"] ?? new string[] { "N/A" });
@@ -63,7 +63,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     AddRow(table, sb, "BIOS Release Date", FormatDate(bios["ReleaseDate"]?.ToString()));
                 }
 
-                // Motherboard
                 foreach (var board in new ManagementObjectSearcher("SELECT * FROM Win32_BaseBoard").Get())
                 {
                     AddRow(table, sb, "Motherboard Manufacturer", board["Manufacturer"]);
@@ -95,9 +94,59 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     return;
                 }
 
-                EvidenceWriter.SaveToEvidence(currentCasePath, sb.ToString(), "system_info_snapshot");
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, "Saved: system_info_snapshot");
+                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
+                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
+                Directory.CreateDirectory(evidenceDir);
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string filename = $"system_info_snapshot_{timestamp}.txt";
+                string fullPath = Path.Combine(evidenceDir, filename);
+                File.WriteAllText(fullPath, sb.ToString());
+
+                string hash;
+                using (var sha256 = SHA256.Create())
+                using (var stream = File.OpenRead(fullPath))
+                {
+                    byte[] hashBytes = sha256.ComputeHash(stream);
+                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
+                string createdAt = DateTime.Now.ToString("o");
+                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewSystemInfo|{outputPathRelative}|{hash}|{createdAt}";
+                string entryHash = ComputeSha256(canonicalEntry);
+
+                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = @"
+                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                    VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
+                command.Parameters.AddWithValue("@case_id", caseId);
+                command.Parameters.AddWithValue("@type", "snapshot");
+                command.Parameters.AddWithValue("@tool", "ForenSync | ViewSystemInfo");
+                command.Parameters.AddWithValue("@output_path", outputPathRelative);
+                command.Parameters.AddWithValue("@hash", hash);
+                command.Parameters.AddWithValue("@created_at", createdAt);
+                command.Parameters.AddWithValue("@entry_hash", entryHash);
+                command.ExecuteNonQuery();
+
+                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
+
+                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
+                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
+                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
             }
+        }
+
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
         }
 
         private static void AddRow(Table table, StringBuilder sb, string label, object value)

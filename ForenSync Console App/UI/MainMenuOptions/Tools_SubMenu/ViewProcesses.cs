@@ -1,9 +1,11 @@
 ﻿using ForenSync.Utils;
+using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using System.Diagnostics;
 using System.Linq;
 using System.Management;
 using System.Text;
+using System.Security.Cryptography;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
 {
@@ -11,7 +13,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
     {
         public static void Show(string currentCasePath, string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("ForenSync");
 
             var sb = new StringBuilder();
@@ -64,17 +67,69 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                     return;
                 }
 
-                EvidenceWriter.SaveToEvidence(currentCasePath, sb.ToString(), "running_process_snapshot");
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, "Saved: running_process_snapshot");
+                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
+                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
+                Directory.CreateDirectory(evidenceDir);
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string filename = $"running_process_snapshot_{timestamp}.txt";
+                string fullPath = Path.Combine(evidenceDir, filename);
+                File.WriteAllText(fullPath, sb.ToString());
+
+                string hash;
+                using (var sha256 = SHA256.Create())
+                using (var stream = File.OpenRead(fullPath))
+                {
+                    byte[] hashBytes = sha256.ComputeHash(stream);
+                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
+                string createdAt = DateTime.Now.ToString("o");
+                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewProcesses|{outputPathRelative}|{hash}|{createdAt}";
+                string entryHash = ComputeSha256(canonicalEntry);
+
+                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = @"
+                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                    VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
+                command.Parameters.AddWithValue("@case_id", caseId);
+                command.Parameters.AddWithValue("@type", "snapshot");
+                command.Parameters.AddWithValue("@tool", "ForenSync | ViewProcesses");
+                command.Parameters.AddWithValue("@output_path", outputPathRelative);
+                command.Parameters.AddWithValue("@hash", hash);
+                command.Parameters.AddWithValue("@created_at", createdAt);
+                command.Parameters.AddWithValue("@entry_hash", entryHash);
+                command.ExecuteNonQuery();
+
+                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
+
+                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
+                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
+                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
             }
+
         }
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+        }
+
     }
 
     public static class ViewProcessesWMI
     {
         public static void Show(string currentCasePath, string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("ForenSync");
 
             var sb = new StringBuilder();
@@ -118,9 +173,62 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                     return;
                 }
 
-                EvidenceWriter.SaveToEvidence(currentCasePath, sb.ToString(), "wmi_running_process_snapshot");
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, "Saved: wmi_running_process_snapshot");
+                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
+                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
+                Directory.CreateDirectory(evidenceDir);
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string filename = $"running_process_snapshot_{timestamp}.txt";
+                string fullPath = Path.Combine(evidenceDir, filename);
+                File.WriteAllText(fullPath, sb.ToString());
+
+                string hash;
+                using (var sha256 = SHA256.Create())
+                using (var stream = File.OpenRead(fullPath))
+                {
+                    byte[] hashBytes = sha256.ComputeHash(stream);
+                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
+                string createdAt = DateTime.Now.ToString("o");
+                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewProcessWMI|{outputPathRelative}|{hash}|{createdAt}";
+                string entryHash = ComputeSha256(canonicalEntry);
+
+                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = @"
+                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                    VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
+                command.Parameters.AddWithValue("@case_id", caseId);
+                command.Parameters.AddWithValue("@type", "snapshot");
+                command.Parameters.AddWithValue("@tool", "ForenSync | ViewProcessWMI");
+                command.Parameters.AddWithValue("@output_path", outputPathRelative);
+                command.Parameters.AddWithValue("@hash", hash);
+                command.Parameters.AddWithValue("@created_at", createdAt);
+                command.Parameters.AddWithValue("@entry_hash", entryHash);
+                command.ExecuteNonQuery();
+
+                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
+
+                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
+                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
+                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
             }
+
         }
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+        }
+
+
     }
+
 }

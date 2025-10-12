@@ -7,9 +7,19 @@ namespace ForenSync_Console_App.UI
 {
     public static class LoginPage
     {
+
+        private class LoginField
+        {
+
+            public string Label { get; set; }
+            public string Value { get; set; } = "";
+            public bool IsSecret { get; set; } = false;
+        }
+
         public static void PromptCredentials()
         {
-            Console.Clear();
+
+            AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
             var action = AnsiConsole.Prompt(
@@ -17,6 +27,8 @@ namespace ForenSync_Console_App.UI
                     .Title("[yellow]Welcome to ForenSync. Please select an operation to begin.[/]")
                     .PageSize(3)
                     .AddChoices("🔐 Log in", "🚪 Exit"));
+
+            Console.CursorVisible = false;
 
             if (action == "🚪 Exit")
             {
@@ -28,27 +40,62 @@ namespace ForenSync_Console_App.UI
 
             while (true)
             {
-                Console.Clear();
-                AsciiTitle.Render("ForenSync");
-                AnsiConsole.MarkupLine("[bold blue]🔐 Please log in to continue[/]\n");
-
-                if (showError)
+                var fields = new[]
                 {
-                    AnsiConsole.MarkupLine("[red]❌ Invalid credentials. Please try again.[/]\n");
+                    new LoginField { Label = "Enter User ID", IsSecret = false },
+                    new LoginField { Label = "Enter Password", IsSecret = true }
+                };
+
+                int fieldIndex = 0;
+
+                while (true)
+                {
+                    AnsiConsole.Clear();
+                    AsciiTitle.Render("ForenSync");
+                    AnsiConsole.MarkupLine("[bold blue]🔐 Please log in to continue[/]");
+                    if (showError)
+                        AnsiConsole.MarkupLine("[red]❌ Invalid credentials. Please try again.[/]\n");
+
+                    AnsiConsole.MarkupLine("[green]Use ↑↓ to navigate, [[C]] to clear, [[F10]] to submit, [[Esc]] to exit.[/]\n");
+
+
+                    for (int i = 0; i < fields.Length; i++)
+                    {
+                        var field = fields[i];
+                        string highlight = i == fieldIndex ? "[blue bold]" : "";
+                        string end = i == fieldIndex ? "[/]" : "";
+                        string displayValue = field.IsSecret ? new string('*', field.Value.Length) : field.Value;
+                        AnsiConsole.MarkupLine($"{highlight}{field.Label,-20}:{end} {displayValue}");
+                    }
+
+                    var key = Console.ReadKey(true);
+                    if (key.Key == ConsoleKey.UpArrow)
+                        fieldIndex = (fieldIndex - 1 + fields.Length) % fields.Length;
+                    else if (key.Key == ConsoleKey.DownArrow)
+                        fieldIndex = (fieldIndex + 1) % fields.Length;
+                    else if (key.Key == ConsoleKey.C)
+                        fields[fieldIndex].Value = "";
+                    else if (key.Key == ConsoleKey.F10)
+                        break;
+                    else if (key.Key == ConsoleKey.Backspace && fields[fieldIndex].Value.Length > 0)
+                        fields[fieldIndex].Value = fields[fieldIndex].Value[..^1];
+                    else if (key.KeyChar >= 32 && key.KeyChar <= 126)
+                        fields[fieldIndex].Value += key.KeyChar;
+                    else if (key.Key == ConsoleKey.Escape)
+                    {
+                        AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
+                        Environment.Exit(0);
+                    }
                 }
 
-                string userId = AnsiConsole.Ask<string>("👤 [white]Enter User ID[/]:").Trim();
+                string userId = fields[0].Value.Trim();
+                string password = fields[1].Value.Trim();
 
                 if (userId.Equals("exit", StringComparison.OrdinalIgnoreCase))
                 {
                     AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
                     Environment.Exit(0);
                 }
-
-                string password = AnsiConsole.Prompt(
-                    new TextPrompt<string>("🔑 [white]Enter Password[/]:")
-                        .PromptStyle("red")
-                        .Secret());
 
                 AnsiConsole.Status()
                     .SpinnerStyle(Style.Parse("yellow"))
@@ -71,7 +118,7 @@ namespace ForenSync_Console_App.UI
             }
         }
 
-        private static void ShowSessionPrompt(string userId)
+        public static void ShowSessionPrompt(string userId)
         {
             var options = new[]
             {
@@ -84,7 +131,8 @@ namespace ForenSync_Console_App.UI
 
             while (true)
             {
-                Console.Clear();
+                AnsiConsole.Clear();
+                Console.CursorVisible = false;
                 AsciiTitle.Render("ForenSync");
                 AnsiConsole.MarkupLine("[green]✅ Login successful![/]\n");
                 AnsiConsole.MarkupLine("────────────────────────────────────────────");
@@ -132,7 +180,7 @@ namespace ForenSync_Console_App.UI
                         break;
 
                     case ConsoleKey.Escape:
-                        Console.Clear();
+                        AnsiConsole.Clear();
                         PromptCredentials();
                         return;
                 }

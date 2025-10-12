@@ -12,7 +12,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Help_SubMenu
     {
         public static void Show()
         {
-            Console.Clear();
+            AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync Documentation");
 
             var docText = new Markup(@"

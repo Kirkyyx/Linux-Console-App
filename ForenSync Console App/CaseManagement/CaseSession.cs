@@ -26,16 +26,27 @@ namespace ForenSync_Console_App.CaseManagement
         // Starts a new case session
         public static void StartNewCase(string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("ForenSync");
             AnsiConsole.MarkupLine("[bold blue]🆕 Starting New Case[/]");
             AnsiConsole.MarkupLine("\n[green]Press [[Esc]] to cancel and return to login.[/]\n");
 
             string department = PromptWithEsc("Enter Jurisdiction/Department:");
-            if (department == null) return;
+            Console.CursorVisible = false;
+            if (department == null)
+            {
+                LoginPage.ShowSessionPrompt(userId); // ✅ Return to session options
+                return;
+            }
 
             string notes = PromptWithEsc("Enter Notes (optional):");
-            if (notes == null) return;
+            Console.CursorVisible = false;
+            if (notes == null)
+            {
+                LoginPage.ShowSessionPrompt(userId); // ✅ Return to session options
+                return;
+            }
 
             string caseId = GenerateCaseId();
 
@@ -52,9 +63,9 @@ namespace ForenSync_Console_App.CaseManagement
 
                 using var command = connection.CreateCommand();
                 command.CommandText = @"
-            SELECT firstname, lastname, role
-            FROM users_tbl
-            WHERE user_id = $userId";
+                    SELECT firstname, lastname, role
+                    FROM users_tbl
+                    WHERE user_id = $userId";
                 command.Parameters.AddWithValue("$userId", userId);
 
                 using var reader = command.ExecuteReader();
@@ -164,7 +175,7 @@ namespace ForenSync_Console_App.CaseManagement
         // Displays and selects an existing case
             public static string SelectExistingCase(string userId)
             {
-                Console.Clear();
+                AnsiConsole.Clear();
                 AsciiTitle.Render("ForenSync");
 
                 string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
@@ -219,7 +230,8 @@ namespace ForenSync_Console_App.CaseManagement
 
                 while (true)
                 {
-                    Console.Clear();
+                    AnsiConsole.Clear();
+                    Console.CursorVisible = false;
                     AsciiTitle.Render("ForenSync");
 
                     var table = new Table()
@@ -278,20 +290,22 @@ namespace ForenSync_Console_App.CaseManagement
 
             private static string PromptWithEsc(string label)
             {
-                AnsiConsole.Markup($"[white]{label}[/] ");
+            Console.CursorVisible = false;
+            AnsiConsole.Markup($"[white]{label}[/] ");
                 var buffer = new StringBuilder();
 
                 while (true)
                 {
-                    var key = Console.ReadKey(true);
+                Console.CursorVisible = false;
 
-                    if (key.Key == ConsoleKey.Escape)
-                    {
-                        Console.Clear();
-                        LoginPage.PromptCredentials(); // Return to login
-                        return null;
-                    }
-                    else if (key.Key == ConsoleKey.Enter)
+                var key = Console.ReadKey(true);
+
+                if (key.Key == ConsoleKey.Escape)
+                {
+                    AnsiConsole.Clear();
+                    return null; // ✅ Just cancel input
+                }
+                else if (key.Key == ConsoleKey.Enter)
                     {
                         Console.WriteLine();
                         return buffer.ToString().Trim();

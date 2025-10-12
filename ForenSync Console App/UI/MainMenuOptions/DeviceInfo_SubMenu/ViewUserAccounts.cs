@@ -1,12 +1,14 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
+﻿using ForenSync.Utils;
+using Microsoft.Data.Sqlite;
 using Spectre.Console;
-using System.Management;
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
+using System.Management;
+using System.Text;
 using System.Text.RegularExpressions;
-using ForenSync.Utils;
+using System.Security.Cryptography;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
 {
@@ -14,7 +16,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
     {
         public static void Show(string currentCasePath, string userId)
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("User Accounts");
 
             var table = new Table()
@@ -93,9 +96,52 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                     return;
                 }
 
-                EvidenceWriter.SaveToEvidence(currentCasePath, sb.ToString(), "user_accounts_snapshot");
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, "Saved: user_accounts_snapshot");
+                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
+                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
+                Directory.CreateDirectory(evidenceDir);
+
+                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                string filename = $"user_accounts_snapshot_{timestamp}.txt";
+                string fullPath = Path.Combine(evidenceDir, filename);
+                File.WriteAllText(fullPath, sb.ToString());
+
+                string hash;
+                using (var sha256 = SHA256.Create())
+                using (var stream = File.OpenRead(fullPath))
+                {
+                    byte[] hashBytes = sha256.ComputeHash(stream);
+                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+                }
+
+                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
+                string createdAt = DateTime.Now.ToString("o");
+                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewUserAccounts|{outputPathRelative}|{hash}|{createdAt}";
+                string entryHash = ComputeSha256(canonicalEntry);
+
+                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
+                connection.Open();
+
+                using var command = connection.CreateCommand();
+                command.CommandText = @"
+                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                    VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
+                command.Parameters.AddWithValue("@case_id", caseId);
+                command.Parameters.AddWithValue("@type", "snapshot");
+                command.Parameters.AddWithValue("@tool", "ForenSync | ViewUserAccounts");
+                command.Parameters.AddWithValue("@output_path", outputPathRelative);
+                command.Parameters.AddWithValue("@hash", hash);
+                command.Parameters.AddWithValue("@created_at", createdAt);
+                command.Parameters.AddWithValue("@entry_hash", entryHash);
+                command.ExecuteNonQuery();
+
+                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
+
+                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
+                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
+                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
             }
+
         }
 
         private static Dictionary<string, List<string>> BuildGroupMembership()
@@ -150,5 +196,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
             var match = Regex.Match(output, $@"{Regex.Escape(field)}\s+(.+)");
             return match.Success ? match.Groups[1].Value.Trim() : "N/A";
         }
+        private static string ComputeSha256(string input)
+        {
+            using var sha256 = SHA256.Create();
+            byte[] bytes = Encoding.UTF8.GetBytes(input);
+            byte[] hashBytes = sha256.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+        }
+
     }
 }

@@ -13,7 +13,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
     {
         public static void Show()
         {
-            Console.Clear();
+            AnsiConsole.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("ForenSync");
 
             var table = new Table()

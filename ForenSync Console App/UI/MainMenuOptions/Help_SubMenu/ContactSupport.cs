@@ -12,7 +12,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Help_SubMenu
     {
         public static void Show()
         {
-            Console.Clear();
+            AnsiConsole.Clear();
             AsciiTitle.Render("Contact Support");
 
             var supportText = new Markup(@"
@@ -21,12 +21,11 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Help_SubMenu
                 If you're experiencing issues, have questions, or want to report a bug, we're here to help.
 
                 [bold]Support Channels:[/]
-                • [yellow]Email:[/] support@forensync.local  
-                • [yellow]Phone:[/] +63-XXX-XXX-XXXX  
-                • [yellow]Live Chat:[/] Available weekdays 9AM–5PM  
+                • [yellow]Email:[/] read.medel16@gmail.com  
+                • [yellow]Phone:[/] +63 - 916 - 362 - 1891   
                 • [yellow]Documentation:[/] See [blue]📖 View Documentation[/] for usage tips
 
-                [italic grey]Please include your case ID and a brief description of the issue when reaching out.[/]
+                [italic grey]Our team is ready to assist you with any technical or operational concerns.[/]
                 ");
 
             AnsiConsole.Write(new Panel(supportText)

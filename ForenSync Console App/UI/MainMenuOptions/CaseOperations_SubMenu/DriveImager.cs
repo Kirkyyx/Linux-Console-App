@@ -1,6 +1,7 @@
 ﻿using ForenSync.Utils;
 using Microsoft.Data.Sqlite;
 using Spectre.Console;
+using Spectre.Console.Rendering;
 using System;
 using System;
 using System.Collections.Generic;
@@ -19,9 +20,10 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
         public static void Show(string caseId, string userId, bool isNewCase)
         {
             Console.Clear();
+            Console.CursorVisible = false;
             AsciiTitle.Render("Drive Imaging");
 
-            var selectedDrive = PromptDriveSelection();
+            var (selectedDrive, driveSize) = PromptDriveSelection();
             if (selectedDrive == null) return;
 
             var outputName = AnsiConsole.Ask<string>("💾 Enter output image filename (e.g., [grey]volume_image.dd[/]):");
@@ -31,50 +33,45 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
 
             var rawPath = $"\\\\.\\{selectedDrive.Substring(0, 2)}"; // e.g., "C:"
 
-            ImageVolume(rawPath, outputPath, caseId, userId);
+            ImageVolume(rawPath, outputPath, caseId, userId, driveSize);
         }
 
-        private static string PromptDriveSelection()
+        private static (string driveLabel, long driveSize) PromptDriveSelection()
         {
             var drives = DriveInfo.GetDrives();
-            var choices = new List<string>();
+            var choices = new List<(string label, DriveInfo drive)>();
 
             foreach (var drive in drives)
             {
                 if (!drive.IsReady) continue;
-                string label = $"{drive.Name} ({drive.DriveFormat}) - {FormatBytes(drive.TotalFreeSpace)} free";
-                choices.Add(label);
+                string label = $"{drive.Name} ({drive.DriveFormat}) - {FormatBytes(drive.TotalFreeSpace)} free of {FormatBytes(drive.TotalSize)}";
+                choices.Add((label, drive));
             }
 
             if (choices.Count == 0)
             {
                 AnsiConsole.MarkupLine("[red]❌ No ready drives found.[/]");
-                return null;
+                return (null, 0);
             }
-
-            var prompt = new SelectionPrompt<string>()
-                .Title("Select Drive to Image:")
-                .PageSize(10)
-                .UseConverter(x => x)
-                .AddChoices(choices);
 
             // Render prompt manually
             var console = AnsiConsole.Console;
-            var selected = choices[0];
+            var selected = choices[0].label;
             int index = 0;
 
             while (true)
             {
                 console.Clear();
+                Console.CursorVisible = false;
                 AsciiTitle.Render("Drive Imaging");
                 AnsiConsole.MarkupLine("[green]Use ↑↓ to navigate, Enter to select, Esc to cancel.[/]\n");
 
                 for (int i = 0; i < choices.Count; i++)
                 {
                     if (i == index)
-                        AnsiConsole.MarkupLine($"[blue]> {choices[i]}[/]");
+                        AnsiConsole.MarkupLine($"[blue]> {choices[i].label}[/]");
                     else
-                        AnsiConsole.MarkupLine($"  {choices[i]}");
+                        AnsiConsole.MarkupLine($"  {choices[i].label}");
                 }
 
                 var key = Console.ReadKey(true).Key;
@@ -88,13 +85,14 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                         index = (index + 1) % choices.Count;
                         break;
                     case ConsoleKey.Enter:
-                        return choices[index];
+                        return (choices[index].label, choices[index].drive.TotalSize);
                     case ConsoleKey.Escape:
-                        return null;
+                        return (null, 0);
                 }
             }
         }
-        private static void ImageVolume(string volumePath, string outputPath, string caseId, string userId)
+
+        private static void ImageVolume(string volumePath, string outputPath, string caseId, string userId, long driveSize)
         {
             if (!IsAdmin())
             {
@@ -103,6 +101,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             }
 
             AnsiConsole.MarkupLine($"🛠 Imaging [yellow]{volumePath}[/] to [green]{outputPath}[/]...");
+            AnsiConsole.MarkupLine($"[grey]Drive Size: {FormatBytes(driveSize)}[/]");
             AnsiConsole.MarkupLine("[grey]Press Esc anytime to cancel imaging...[/]");
 
             string hash = "";
@@ -136,16 +135,18 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                     .AutoClear(true)
                     .Columns(new ProgressColumn[]
                     {
-                new TaskDescriptionColumn(),
-                new ProgressBarColumn(),
-                new PercentageColumn(),
-                new RemainingTimeColumn(),
-                new ElapsedTimeColumn()
+            new TaskDescriptionColumn(),
+            new ProgressBarColumn(),
+            new PercentageColumn(),
+            new SpinnerColumn(),
+            new MyRemainingTimeColumn(),
+            new MyElapsedTimeColumn()
                     });
 
                 progress.Start(ctx =>
                 {
                     var task = ctx.AddTask("Imaging volume", autoStart: true);
+                    task.MaxValue = driveSize; // Set the total drive size for accurate progress
 
                     while (!cts.IsCancellationRequested)
                     {
@@ -155,7 +156,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                         dst.Write(buffer, 0, bytesRead);
                         hasher.TransformBlock(buffer, 0, bytesRead, null, 0);
                         totalBytes += bytesRead;
-                        task.Increment((bytesRead / 1024f / 1024f)); // MB increment
+                        task.Increment(bytesRead); // Increment by actual bytes read for accurate progress
                     }
                 });
 
@@ -171,7 +172,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                 hash = BitConverter.ToString(hasher.Hash).Replace("-", "").ToLowerInvariant();
 
                 LogToDatabase(caseId, "drive", ".NET FileStream", outputPath, hash);
-                AuditLogger.Log(userId, AuditAction.Image, $"Imaged volume: {volumePath} → {outputPath} | SHA256: {hash}");
+                AuditLogger.Log(userId, AuditAction.Image, $"Imaged volume: {volumePath} → {outputPath} | SHA256: {hash} | Drive Size: {FormatBytes(driveSize)}");
 
                 AnsiConsole.MarkupLine("\n[green]✅ Imaging complete.[/]");
                 AnsiConsole.Write(new Table()
@@ -181,6 +182,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                     .AddRow("Type", "drive")
                     .AddRow("Tool", ".NET FileStream")
                     .AddRow("Output Path", outputPath)
+                    .AddRow("Drive Size", FormatBytes(driveSize))
                     .AddRow("SHA256 Hash", hash)
                     .AddRow("Created At", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"))
                     .Border(TableBorder.Rounded));
@@ -194,10 +196,29 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             }
         }
 
+        // Custom progress columns with clear labels
+        private class MyRemainingTimeColumn : ProgressColumn
+        {
+            public override IRenderable Render(RenderOptions options, ProgressTask task, TimeSpan deltaTime)
+            {
+                var remaining = task.RemainingTime;
+                return remaining == TimeSpan.MaxValue ?
+                    new Text("Remaining: --:--:--", new Style(Color.Grey)) :
+                    new Text($"Remaining: {remaining:hh\\:mm\\:ss}", new Style(Color.Yellow));
+            }
+        }
+
+        private class MyElapsedTimeColumn : ProgressColumn
+        {
+            public override IRenderable Render(RenderOptions options, ProgressTask task, TimeSpan deltaTime)
+            {
+                var elapsed = task.ElapsedTime;
+                return new Text($"Elapsed: {elapsed:hh\\:mm\\:ss}", new Style(Color.Green));
+            }
+        }
 
         private static void LogToDatabase(string caseId, string type, string tool, string outputPath, string hash)
         {
-
             string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             string outputPathRelative = outputPath.Replace(AppContext.BaseDirectory, "").TrimStart(Path.DirectorySeparatorChar);
 
@@ -210,9 +231,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
             connection.Open();
 
             string sql = @"
-                INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
-                VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash);";
-
+        INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+        VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash);";
 
             using var cmd = new SqliteCommand(sql, connection);
             cmd.Parameters.AddWithValue("@case_id", caseId);

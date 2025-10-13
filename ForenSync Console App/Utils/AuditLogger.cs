@@ -30,7 +30,7 @@ namespace ForenSync.Utils
         {
             try
             {
-                string createdAt = DateTime.UtcNow.ToString("o");
+                string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 string canonical = $"{userId}|{action}|{createdAt}|{context ?? ""}";
                 string auditHash = ComputeSha256(canonical);
 

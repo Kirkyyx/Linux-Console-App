@@ -126,7 +126,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 }
 
                 string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
-                string createdAt = DateTime.Now.ToString("o");
+                string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewNetworkConnections|{outputPathRelative}|{hash}|{createdAt}";
                 string entryHash = ComputeSha256(canonicalEntry);
 

@@ -149,11 +149,12 @@ namespace ForenSync_Console_App.UI
                     {
                         AnsiConsole.MarkupLine("[red]❌ Access denied. Admins only.[/]");
                         Console.ReadLine();
-                        Show(caseId, userId, false);
+                        Show(caseId, userId, false); // ✅ Return with context
                         return;
                     }
-                    SyncUser.Render(caseId, userId); // ✅ Now correctly references your module
+                    SyncUser.Render(caseId, userId, isNewCase); // ✅ Pass full context
                     break;
+
 
                 case "[grey]👤 Update User Access (disabled)[/]":
                     AnsiConsole.MarkupLine("[red]❌ This option is disabled for non-admin users.[/]");
@@ -162,7 +163,7 @@ namespace ForenSync_Console_App.UI
                     return;
 
                 case "🔑 Change My Password":
-                    ChangePassword.Render(userId); // ✅ You’ll implement this next
+                    ChangePassword.Render(caseId, userId, isNewCase);
                     break;
 
                 case "❓ Help":

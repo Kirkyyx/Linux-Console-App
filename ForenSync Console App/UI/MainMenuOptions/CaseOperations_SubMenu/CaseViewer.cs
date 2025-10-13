@@ -9,7 +9,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
 {
     public static class CaseViewer
     {
-        public static void Show(string caseId, string userId)
+        public static void Show(string caseId, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
             AsciiTitle.Render("Case Viewer");
@@ -76,7 +76,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                         AsciiTitle.Render("Returning to Case Operations");
                         AnsiConsole.MarkupLine("[grey]Exiting Case Viewer...[/]");
                         Thread.Sleep(500);
-                        CaseOperations.Show(caseId, userId, false);
+                        CaseOperations.Show(caseId, userId, isNewCase);
                         return;
                 }
             }

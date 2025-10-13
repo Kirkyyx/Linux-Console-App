@@ -27,7 +27,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             return score >= 2;
         }
 
-        public static void Render(string userId)
+        public static void Render(string caseId, string userId, bool isNewCase)
         {
             var fields = new[]
             {
@@ -67,7 +67,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                     fields[fieldIndex].Value += key.KeyChar;
                 else if (key.Key == ConsoleKey.Escape)
                 {
-                    MainMenu.Show(null, userId, false);
+                    MainMenu.Show(caseId, userId, isNewCase);
                     return;
                 }
             }
@@ -84,7 +84,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ New passwords do not match.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(null, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
@@ -93,7 +93,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ New password cannot be the same as old password.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(null, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
@@ -103,7 +103,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[grey]Tip: Strong passwords often include all three.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(null, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
@@ -122,7 +122,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ Old password is incorrect.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(null, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
@@ -136,7 +136,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             AnsiConsole.MarkupLine("[green]✅ Password successfully updated.[/]");
             AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
             Console.ReadKey(true);
-            MainMenu.Show(null, userId, false);
+            MainMenu.Show(caseId, userId, isNewCase);
         }
     }
 }

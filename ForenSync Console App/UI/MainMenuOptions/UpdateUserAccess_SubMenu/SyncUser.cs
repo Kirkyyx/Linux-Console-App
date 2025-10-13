@@ -8,7 +8,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
 {
     public static class SyncUser
     {
-        public static void Render(string caseId, string userId)
+        public static void Render(string caseId, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
             AsciiTitle.Render("Update User Access");
@@ -20,14 +20,14 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
             if (confirm != ConsoleKey.D1)
             {
                 AnsiConsole.Clear();
-                MainMenu.Show(caseId, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
             string sourceDbPath = PromptForDbPath();
             if (sourceDbPath == null)
             {
-                MainMenu.Show(caseId, userId, false);
+                MainMenu.Show(caseId, userId, isNewCase);
                 return;
             }
 
@@ -96,13 +96,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
                 AnsiConsole.MarkupLine($"[red]❌ Sync failed:[/] {ex.Message}");
                 AnsiConsole.MarkupLine("[grey]Press Enter to try again...[/]");
                 Console.ReadLine();
-                Render(caseId, userId); // Retry
+                Render(caseId, userId, isNewCase);
                 return;
             }
 
             AnsiConsole.MarkupLine("\n[grey]Press Enter to return to main menu.[/]");
             Console.ReadLine();
-            MainMenu.Show(caseId, userId, false);
+            MainMenu.Show(caseId, userId, isNewCase);
         }
 
         private static string? PromptForDbPath()

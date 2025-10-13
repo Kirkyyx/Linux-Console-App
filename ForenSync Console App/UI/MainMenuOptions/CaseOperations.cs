@@ -18,7 +18,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
 
             if (isNewCase) // Show summary only for new cases 
             {
-                Console.WriteLine("🆕 Starting New Case\n");
+                Console.WriteLine("🆕 Active Case\n");
 
                 string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
                 string connectionString = $"Data Source={dbPath}";
@@ -98,9 +98,10 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 {
                     case "📁 View Cases":
                         AnsiConsole.MarkupLine($"[yellow]→ Viewing cases for [bold]{caseId}[/][/]");
-                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId);
-                        Show(caseId, userId, isNewCase);
+                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId, isNewCase); // ✅ Pass full context
+                        Show(caseId, userId, isNewCase); // ✅ Preserve session state on return
                         break;
+
 
                     case "💽 View Mounted Drives":
                         AnsiConsole.MarkupLine("[yellow]→ Scanning mounted drives...[/]");
@@ -169,9 +170,10 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 {
                     case "📁 View Cases":
                         AnsiConsole.MarkupLine($"[yellow]→ Viewing cases for [bold]{caseId}[/][/]");
-                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId);
-                        Show(caseId, userId, isNewCase);
+                        CaseOperations_SubMenu.CaseViewer.Show(caseId, userId, isNewCase); // ✅ Pass full context
+                        Show(caseId, userId, isNewCase); // ✅ Preserve session state on return
                         break;
+
 
                     case "💽 View Mounted Drives":
                         AnsiConsole.MarkupLine("[yellow]→ Scanning mounted drives...[/]");

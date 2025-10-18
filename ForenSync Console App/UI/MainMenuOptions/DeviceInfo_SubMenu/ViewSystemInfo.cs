@@ -1,26 +1,39 @@
 ﻿using System;
-using System.Linq;
 using System.Text;
 using System.IO;
 using System.Security.Cryptography;
 using Spectre.Console;
-using System.Management;
 using Microsoft.Data.Sqlite;
-using ForenSync.Utils;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 
-namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
+namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
 {
     public static class ViewSystemInfo
     {
-        public static void Show(string currentCasePath, string userId)
+        [DllImport("libc")]
+        private static extern uint geteuid();
+
+        private static readonly string BasePath = "/mnt/forensync/publish-windows";
+        private static string GetDbPath() => Path.Combine(BasePath, "forensync.db");
+
+        public static void Show(string caseFolderPath, string userId)
         {
+            Console.WriteLine("→ Entered ViewSystemInfo.Show()");
+
+            if (geteuid() != 0)
+            {
+                AnsiConsole.MarkupLine("[red]❌ This tool must be run as root on Linux.[/]");
+                return;
+            }
+
             AnsiConsole.Clear();
             Console.CursorVisible = false;
-            AsciiTitle.Render("System Information");
+            RenderTitle();
 
             var table = new Table()
                 .RoundedBorder()
-                .Title("[bold yellow]System Overview[/]")
+                .Title("[bold yellow]Hardware Overview[/]")
                 .AddColumn("[blue]Property[/]")
                 .AddColumn("[green]Value[/]");
 
@@ -28,46 +41,15 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
 
             try
             {
-                foreach (var sys in new ManagementObjectSearcher("SELECT * FROM Win32_ComputerSystem").Get())
-                {
-                    AddRow(table, sb, "Machine Name", sys["Name"]);
-                    AddRow(table, sb, "Manufacturer", sys["Manufacturer"]);
-                    AddRow(table, sb, "Model", sys["Model"]);
-                    AddRow(table, sb, "System Type", sys["SystemType"]);
-                    AddRow(table, sb, "Total Physical Memory", FormatBytes(sys["TotalPhysicalMemory"]?.ToString()));
-                }
-
-                foreach (var os in new ManagementObjectSearcher("SELECT * FROM Win32_OperatingSystem").Get())
-                {
-                    AddRow(table, sb, "OS Name", os["Caption"]);
-                    AddRow(table, sb, "Version", os["Version"]);
-                    AddRow(table, sb, "Architecture", os["OSArchitecture"]);
-                    AddRow(table, sb, "Install Date", FormatDate(os["InstallDate"]?.ToString()));
-                    AddRow(table, sb, "Last Boot Time", FormatDate(os["LastBootUpTime"]?.ToString()));
-                    AddRow(table, sb, "System Uptime", FormatUptime(os["LastBootUpTime"]?.ToString()));
-                }
-
-                foreach (var cpu in new ManagementObjectSearcher("SELECT * FROM Win32_Processor").Get())
-                {
-                    AddRow(table, sb, "CPU Name", cpu["Name"]);
-                    AddRow(table, sb, "Cores", cpu["NumberOfCores"]);
-                    AddRow(table, sb, "Logical Processors", cpu["NumberOfLogicalProcessors"]);
-                    AddRow(table, sb, "Architecture", cpu["Architecture"]);
-                }
-
-                foreach (var bios in new ManagementObjectSearcher("SELECT * FROM Win32_BIOS").Get())
-                {
-                    var biosVersion = string.Join(", ", (string[])bios["BIOSVersion"] ?? new string[] { "N/A" });
-                    AddRow(table, sb, "BIOS Version", biosVersion);
-                    AddRow(table, sb, "BIOS Vendor", bios["Manufacturer"]);
-                    AddRow(table, sb, "BIOS Release Date", FormatDate(bios["ReleaseDate"]?.ToString()));
-                }
-
-                foreach (var board in new ManagementObjectSearcher("SELECT * FROM Win32_BaseBoard").Get())
-                {
-                    AddRow(table, sb, "Motherboard Manufacturer", board["Manufacturer"]);
-                    AddRow(table, sb, "Product", board["Product"]);
-                }
+                AddRow(table, sb, "Machine Name", Run("hostname"));
+                AddRow(table, sb, "CPU Model", Run("lscpu | awk -F':' '/Model name/ {print $2}'"));
+                AddRow(table, sb, "CPU Cores", Run("nproc"));
+                AddRow(table, sb, "Memory", Run("free -h | awk '/Mem:/ {print $2 \" total, \" $3 \" used, \" $4 \" free\"}'"));
+                AddRow(table, sb, "BIOS Vendor", Run("dmidecode -s bios-vendor || echo 'Unavailable'"));
+                AddRow(table, sb, "BIOS Version", Run("dmidecode -s bios-version || echo 'Unavailable'"));
+                AddRow(table, sb, "BIOS Release Date", Run("dmidecode -s bios-release-date || echo 'Unavailable'"));
+                AddRow(table, sb, "Motherboard Manufacturer", Run("dmidecode -s baseboard-manufacturer || echo 'Unavailable'"));
+                AddRow(table, sb, "Motherboard Product", Run("dmidecode -s baseboard-product-name || echo 'Unavailable'"));
 
                 AnsiConsole.Write(new Panel(table)
                     .Header("[bold green]System Info Snapshot[/]")
@@ -80,112 +62,140 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.DeviceInfo_SubMenu
                 AnsiConsole.MarkupLine($"[red]❌ Failed to retrieve system info: {ex.Message}[/]");
             }
 
-            AnsiConsole.MarkupLine("\n[green][[S]][/]: Save snapshot   [green][[Esc]][/]: Return to Device Info");
+            // User prompt
+            AnsiConsole.MarkupLine("\n[green][[S]][/] Save snapshot   [grey][[Esc]][/] Return to Device Info");
+            var key = Console.ReadKey(true);
 
-            var key = EvidenceWriter.TryReadKey();
-            if (key?.Key == ConsoleKey.S)
+            if (key.Key == ConsoleKey.S)
             {
-                if (string.IsNullOrWhiteSpace(currentCasePath))
+                SaveSnapshot(caseFolderPath, userId, sb.ToString());
+            }
+            else
+            {
+                AnsiConsole.MarkupLine("[grey]Returning to Device Info...[/]");
+            }
+        }
+
+        private static string Run(string command)
+        {
+            string safeCommand = command.Replace("\"", "\\\"");
+            var psi = new ProcessStartInfo
+            {
+                FileName = "/bin/bash",
+                Arguments = $"-c \"{safeCommand}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            try
+            {
+                using var process = Process.Start(psi);
+                string output = process.StandardOutput.ReadToEnd();
+                string error = process.StandardError.ReadToEnd();
+                process.WaitForExit();
+
+                if (process.ExitCode != 0)
+                    return $"Error: {error.Trim()}";
+
+                return output.Trim();
+            }
+            catch (Exception ex)
+            {
+                return $"Exception: {ex.Message}";
+            }
+        }
+
+        private static void SaveSnapshot(string caseFolderPath, string userId, string snapshotText)
+        {
+            if (string.IsNullOrWhiteSpace(snapshotText) || snapshotText.Length < 10)
+            {
+                AnsiConsole.MarkupLine("[red]⚠️ Snapshot is empty or incomplete. Nothing saved.[/]");
+                return;
+            }
+
+            string caseId = Path.GetFileName(caseFolderPath.TrimEnd(Path.DirectorySeparatorChar));
+            string evidenceDir = Path.Combine(BasePath, "cases", caseId, "systeminfo");
+            Directory.CreateDirectory(evidenceDir);
+
+            string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
+            string filename = $"system_info_snapshot_{timestamp}.txt";
+            string fullPath = Path.Combine(evidenceDir, filename);
+
+            File.WriteAllText(fullPath, snapshotText);
+
+            string hash = ComputeFileHash(fullPath);
+            string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            string canonicalEntry = $"{caseId}|snapshot|ForenSync|ViewSystemInfo|{fullPath}|{hash}|{createdAt}";
+            string entryHash = ComputeSha256(canonicalEntry);
+
+            try
+            {
+                string dbPath = GetDbPath();
+                if (!File.Exists(dbPath))
                 {
-                    AnsiConsole.MarkupLine("\n[red]⚠️ No active case detected. This session is not linked to any case.[/]");
-                    AnsiConsole.MarkupLine("[grey]Press [bold]Enter[/] to return to Device Info.[/]");
-                    Console.ReadKey(true);
-                    DeviceInfo.Show(null, userId, false);
+                    AnsiConsole.MarkupLine($"[red]⚠ Database not found at:[/] {dbPath}");
                     return;
                 }
 
-                string caseId = Path.GetFileName(currentCasePath.TrimEnd(Path.DirectorySeparatorChar));
-                string evidenceDir = Path.Combine(AppContext.BaseDirectory, "Cases", caseId, "Evidence");
-                Directory.CreateDirectory(evidenceDir);
-
-                string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-                string filename = $"system_info_snapshot_{timestamp}.txt";
-                string fullPath = Path.Combine(evidenceDir, filename);
-                File.WriteAllText(fullPath, sb.ToString());
-
-                string hash;
-                using (var sha256 = SHA256.Create())
-                using (var stream = File.OpenRead(fullPath))
-                {
-                    byte[] hashBytes = sha256.ComputeHash(stream);
-                    hash = BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
-                }
-
-                string outputPathRelative = Path.Combine("Cases", caseId, "Evidence", filename);
-                string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-                string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewSystemInfo|{outputPathRelative}|{hash}|{createdAt}";
-                string entryHash = ComputeSha256(canonicalEntry);
-
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
-                using var command = connection.CreateCommand();
-                command.CommandText = @"
-                    INSERT INTO acquisition_log (case_id, type, tool, output_path, hash, created_at, entry_hash)
+                using var cmd = connection.CreateCommand();
+                cmd.CommandText = @"
+                    INSERT INTO acquisition_log 
+                    (case_id, type, tool, output_path, hash, created_at, entry_hash)
                     VALUES (@case_id, @type, @tool, @output_path, @hash, @created_at, @entry_hash)";
-                command.Parameters.AddWithValue("@case_id", caseId);
-                command.Parameters.AddWithValue("@type", "snapshot");
-                command.Parameters.AddWithValue("@tool", "ForenSync | ViewSystemInfo");
-                command.Parameters.AddWithValue("@output_path", outputPathRelative);
-                command.Parameters.AddWithValue("@hash", hash);
-                command.Parameters.AddWithValue("@created_at", createdAt);
-                command.Parameters.AddWithValue("@entry_hash", entryHash);
-                command.ExecuteNonQuery();
-
-                AuditLogger.Log(userId, AuditAction.ExportedSnapshot, $"Saved: {filename}, hash: {hash}");
-
-                AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
-                AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
-                AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
+                cmd.Parameters.AddWithValue("@case_id", caseId);
+                cmd.Parameters.AddWithValue("@type", "snapshot");
+                cmd.Parameters.AddWithValue("@tool", "ForenSync | ViewSystemInfo");
+                cmd.Parameters.AddWithValue("@output_path", fullPath);
+                cmd.Parameters.AddWithValue("@hash", hash);
+                cmd.Parameters.AddWithValue("@created_at", createdAt);
+                cmd.Parameters.AddWithValue("@entry_hash", entryHash);
+                cmd.ExecuteNonQuery();
             }
+            catch (Exception ex)
+            {
+                AnsiConsole.MarkupLine($"[red]❌ Failed to insert snapshot record into DB: {ex.Message}[/]");
+                return;
+            }
+
+            AnsiConsole.MarkupLine($"\n[green]✅ Snapshot saved successfully![/]");
+            AnsiConsole.MarkupLine($"[grey]File:[/] [bold]{fullPath}[/]");
+            AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
+        }
+
+        private static string ComputeFileHash(string filePath)
+        {
+            using var sha = SHA256.Create();
+            using var stream = File.OpenRead(filePath);
+            return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
         }
 
         private static string ComputeSha256(string input)
         {
-            using var sha256 = SHA256.Create();
+            using var sha = SHA256.Create();
             byte[] bytes = Encoding.UTF8.GetBytes(input);
-            byte[] hashBytes = sha256.ComputeHash(bytes);
-            return BitConverter.ToString(hashBytes).Replace("-", "").ToLowerInvariant();
+            byte[] hash = sha.ComputeHash(bytes);
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
 
-        private static void AddRow(Table table, StringBuilder sb, string label, object value)
+        private static void AddRow(Table table, StringBuilder sb, string label, string value)
         {
-            string val = value?.ToString() ?? "N/A";
+            string val = string.IsNullOrWhiteSpace(value) ? "N/A" : value.Trim();
             table.AddRow(label, val);
             sb.AppendLine($"{label}: {val}");
         }
 
-        private static string FormatBytes(string rawBytes)
+        private static void RenderTitle()
         {
-            if (ulong.TryParse(rawBytes, out ulong bytes))
-            {
-                double gb = bytes / (1024.0 * 1024 * 1024);
-                return $"{gb:F2} GB";
-            }
-            return "N/A";
-        }
-
-        private static string FormatDate(string wmiDate)
-        {
-            if (string.IsNullOrWhiteSpace(wmiDate)) return "N/A";
-            try
-            {
-                return ManagementDateTimeConverter.ToDateTime(wmiDate).ToString("yyyy-MM-dd HH:mm:ss");
-            }
-            catch { return "N/A"; }
-        }
-
-        private static string FormatUptime(string bootTime)
-        {
-            if (string.IsNullOrWhiteSpace(bootTime)) return "N/A";
-            try
-            {
-                var boot = ManagementDateTimeConverter.ToDateTime(bootTime);
-                var uptime = DateTime.Now - boot;
-                return $"{(int)uptime.TotalHours} hrs {uptime.Minutes} mins";
-            }
-            catch { return "N/A"; }
+            // Fix glitchy double-title
+            var rule = new Rule("[bold cyan]ForenSync Toolkit 2025[/]");
+            rule.Centered();
+            AnsiConsole.Write(rule);
+            AnsiConsole.WriteLine();
         }
     }
 }

@@ -3,12 +3,20 @@ using System.IO;
 using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using ForenSync.Utils;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
 {
     public static class SyncUser
     {
-        public static void Render(string caseId, string userId, bool isNewCase)
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
+        public static void Render(string caseFolderPath, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
             AsciiTitle.Render("Update User Access");
@@ -20,14 +28,14 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
             if (confirm != ConsoleKey.D1)
             {
                 AnsiConsole.Clear();
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
             string sourceDbPath = PromptForDbPath();
             if (sourceDbPath == null)
             {
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
@@ -46,30 +54,27 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
                 using var reader = fetchCommand.ExecuteReader();
                 int count = 0;
 
-                string localDbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                string localDbPath = GetDbPath();
                 using var localConnection = new SqliteConnection($"Data Source={localDbPath}");
                 localConnection.Open();
 
                 while (reader.Read())
                 {
-                    // Check if user already exists in local users_tbl
                     var checkCommand = localConnection.CreateCommand();
                     checkCommand.CommandText = "SELECT COUNT(*) FROM users_tbl WHERE user_id = $uid;";
                     checkCommand.Parameters.AddWithValue("$uid", reader.GetString(0));
 
                     bool exists = Convert.ToInt32(checkCommand.ExecuteScalar()) > 0;
-                    if (exists)
-                        continue; // Skip existing users
+                    if (exists) continue;
 
-                    // Insert new active user
                     var insertCommand = localConnection.CreateCommand();
                     insertCommand.CommandText = @"
-                    INSERT INTO users_tbl (
-                        user_id, lastname, firstname, badge_num, department, role, password, created_at, created_by, active
-                    ) VALUES (
-                        $uid, $last, $first, $badge, $dept, $role, $pass, $createdAt, $createdBy, $active
-                    );
-                ";
+                        INSERT INTO users_tbl (
+                            user_id, lastname, firstname, badge_num, department, role, password, created_at, created_by, active
+                        ) VALUES (
+                            $uid, $last, $first, $badge, $dept, $role, $pass, $createdAt, $createdBy, $active
+                        );
+                    ";
 
                     insertCommand.Parameters.AddWithValue("$uid", reader.GetString(0));
                     insertCommand.Parameters.AddWithValue("$last", reader.GetString(1));
@@ -84,7 +89,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
 
                     insertCommand.ExecuteNonQuery();
                     count++;
-
                 }
 
                 AuditLogger.Log(userId, AuditAction.ViewUserConfig, $"Synced {count} active users from {sourceDbPath} into local users_tbl");
@@ -96,13 +100,24 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
                 AnsiConsole.MarkupLine($"[red]❌ Sync failed:[/] {ex.Message}");
                 AnsiConsole.MarkupLine("[grey]Press Enter to try again...[/]");
                 Console.ReadLine();
-                Render(caseId, userId, isNewCase);
+                Render(caseFolderPath, userId, isNewCase);
                 return;
             }
 
             AnsiConsole.MarkupLine("\n[grey]Press Enter to return to main menu.[/]");
             Console.ReadLine();
-            MainMenu.Show(caseId, userId, isNewCase);
+            ReturnToMain(caseFolderPath, userId, isNewCase);
+        }
+
+        private static void ReturnToMain(string caseFolderPath, string userId, bool isNewCase)
+        {
+            if (string.IsNullOrWhiteSpace(caseFolderPath))
+            {
+                AnsiConsole.MarkupLine("[red]❌ No case folder available. Cannot return to main menu.[/]");
+                return;
+            }
+
+            MainMenu.Show(caseFolderPath, userId, isNewCase);
         }
 
         private static string? PromptForDbPath()
@@ -113,7 +128,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.UserManagement_SubMenu
                 AsciiTitle.Render("Locate forensync.db");
 
                 AnsiConsole.MarkupLine("[yellow]Please locate 'forensync.db' via File Explorer and paste its full path below.[/]");
-                AnsiConsole.MarkupLine("[grey]Example: C:\\Cases\\Active\\forensync.db[/]\n");
+                AnsiConsole.MarkupLine("[grey]Example: /mnt/shared/forensync.db[/]\n");
 
                 AnsiConsole.Markup("[blue]Path:[/] ");
                 string? inputPath = Console.ReadLine()?.Trim();

@@ -6,11 +6,19 @@ using System.Text;
 using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using ForenSync.Utils;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.PrepareTransfer_SubMenu
 {
     public static class PrepCaseFolderTransfer
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Render(string caseId, string userId)
         {
             Console.Clear();
@@ -33,7 +41,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.PrepareTransfer_SubMenu
 
             try
             {
-                // Step 1: Collect files
                 var files = Directory.GetFiles(caseFolderPath, "*", SearchOption.AllDirectories);
                 var manifestBuilder = new StringBuilder();
                 manifestBuilder.AppendLine($"Case ID: {caseId}");
@@ -52,9 +59,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.PrepareTransfer_SubMenu
                     manifestBuilder.AppendLine($"{Path.GetFileName(file)} → {hashHex}");
                 }
 
-                // Step 2: Chain of custody summary
                 manifestBuilder.AppendLine("\nChain of Custody Summary:");
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                string dbPath = GetDbPath();
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 

@@ -7,7 +7,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ForenSync_Console_App.CaseManagement
@@ -23,7 +25,13 @@ namespace ForenSync_Console_App.CaseManagement
             public string Notes;
         }
 
-        // Starts a new case session
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void StartNewCase(string userId)
         {
             AnsiConsole.Clear();
@@ -36,7 +44,7 @@ namespace ForenSync_Console_App.CaseManagement
             Console.CursorVisible = false;
             if (department == null)
             {
-                LoginPage.ShowSessionPrompt(userId); // ✅ Return to session options
+                LoginPage.ShowSessionPrompt(userId);
                 return;
             }
 
@@ -44,14 +52,12 @@ namespace ForenSync_Console_App.CaseManagement
             Console.CursorVisible = false;
             if (notes == null)
             {
-                LoginPage.ShowSessionPrompt(userId); // ✅ Return to session options
+                LoginPage.ShowSessionPrompt(userId);
                 return;
             }
 
             string caseId = GenerateCaseId();
-
-            string basePath = AppContext.BaseDirectory;
-            string dbPath = Path.Combine(basePath, "forensync.db");
+            string dbPath = GetDbPath();
 
             string fullName = "Unknown User";
             string role = "Unknown Role";
@@ -86,7 +92,6 @@ namespace ForenSync_Console_App.CaseManagement
                 AnsiConsole.MarkupLine($"[red]❌ Error fetching user info: {ex.Message}[/]");
             }
 
-            // Display case summary
             Console.WriteLine("\n────────────────────────────────────────────");
             Console.WriteLine("📋 Case Summary:");
             Console.WriteLine("────────────────────────────────────────────");
@@ -107,24 +112,25 @@ namespace ForenSync_Console_App.CaseManagement
             MainMenu.Show(caseId, userId, true);
         }
 
-
-        // Generates a unique case ID based on timestamp
         private static string GenerateCaseId()
         {
             string timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
             return $"CASE_{timestamp}";
         }
 
-        // Creates case folder and summary file
         private static string CreateCaseFolder(string caseId, string department, string notes, string fullName, string role)
         {
-            string basePath = Path.Combine(AppContext.BaseDirectory, "Cases");
+            string basePath = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "Cases")
+                : "/mnt/forensync/publish-windows/Cases";
+
             string casePath = Path.Combine(basePath, caseId);
             string evidencePath = Path.Combine(casePath, "Evidence");
 
             try
             {
                 Directory.CreateDirectory(evidencePath);
+                Directory.CreateDirectory(Path.Combine(evidencePath, "Cloned Drive"));
 
                 string summaryPath = Path.Combine(casePath, "summary.txt");
                 string summaryContent = $@"
@@ -148,11 +154,9 @@ namespace ForenSync_Console_App.CaseManagement
             return casePath;
         }
 
-        // Saves case details to database
         private static void SaveToDatabase(string caseId, string department, string notes, string userId, string casePath)
         {
-            string basePath = AppContext.BaseDirectory;
-            string dbPath = Path.Combine(basePath, "forensync.db");
+            string dbPath = GetDbPath();
 
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
@@ -172,156 +176,154 @@ namespace ForenSync_Console_App.CaseManagement
             command.ExecuteNonQuery();
         }
 
-        // Displays and selects an existing case
-            public static string SelectExistingCase(string userId)
+        public static string SelectExistingCase(string userId)
+        {
+            AnsiConsole.Clear();
+            AsciiTitle.Render("ForenSync");
+
+            string dbPath = GetDbPath();
+            string casesRoot = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "Cases")
+                : "/mnt/forensync/publish-windows/Cases";
+
+            using var connection = new SqliteConnection($"Data Source={dbPath}");
+            connection.Open();
+
+            var command = connection.CreateCommand();
+            command.CommandText = @"
+                SELECT c.case_id, c.department, c.user_id, c.notes, c.date
+                FROM case_logs c
+                ORDER BY c.date DESC;";
+
+            using var reader = command.ExecuteReader();
+            var caseRows = new List<CaseRow>();
+
+            while (reader.Read())
             {
-                AnsiConsole.Clear();
-                AsciiTitle.Render("ForenSync");
+                string caseId = reader.GetString(0);
+                string folderPath = Path.Combine(casesRoot, caseId);
+                if (!Directory.Exists(folderPath)) continue;
 
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
-                string casesRoot = Path.Combine(AppContext.BaseDirectory, "Cases");
+                string department = reader.GetString(1);
+                string caseOwnerId = reader.GetString(2);
+                string notes = reader.GetString(3).Replace("\n", " ").Replace("\r", "").Replace("\t", " ");
+                string rawDate = reader.GetString(4);
 
-                using var connection = new SqliteConnection($"Data Source={dbPath}");
-                connection.Open();
+                DateTime parsedDate;
+                string formattedDate = DateTime.TryParse(rawDate, out parsedDate)
+                    ? parsedDate.ToString("MMM dd, yyyy")
+                    : rawDate;
 
-                var command = connection.CreateCommand();
-                command.CommandText = @"
-                    SELECT c.case_id, c.department, c.user_id, c.notes, c.date
-                    FROM case_logs c
-                    ORDER BY c.date DESC;";
-
-                using var reader = command.ExecuteReader();
-                var caseRows = new List<CaseRow>();
-
-                while (reader.Read())
+                caseRows.Add(new CaseRow
                 {
-                    string caseId = reader.GetString(0);
-                    string folderPath = Path.Combine(casesRoot, caseId);
-                    if (!Directory.Exists(folderPath)) continue;
-
-                    string department = reader.GetString(1);
-                    string caseOwnerId = reader.GetString(2);
-                    string notes = reader.GetString(3).Replace("\n", " ").Replace("\r", "").Replace("\t", " ");
-                    string rawDate = reader.GetString(4);
-
-                    DateTime parsedDate;
-                    string formattedDate = DateTime.TryParse(rawDate, out parsedDate)
-                        ? parsedDate.ToString("MMM dd, yyyy")
-                        : rawDate;
-
-                    caseRows.Add(new CaseRow
-                    {
-                        CaseId = caseId,
-                        Department = department,
-                        UserId = caseOwnerId,
-                        Date = formattedDate,
-                        Notes = notes
-                    });
-                }
-
-                if (caseRows.Count == 0)
-                {
-                    AnsiConsole.MarkupLine("[red]⚠️ No valid case folders found.[/]");
-                    return null;
-                }
-
-                int selectedIndex = 0;
-                Console.CursorVisible = false;
-
-                while (true)
-                {
-                    AnsiConsole.Clear();
-                    Console.CursorVisible = false;
-                    AsciiTitle.Render("ForenSync");
-
-                    var table = new Table()
-                        .Border(TableBorder.Rounded)
-                        .Title("[bold yellow underline]Available Cases[/]")
-                        .AddColumn("Title")
-                        .AddColumn("Department")
-                        .AddColumn("User ID")
-                        .AddColumn("Date Created")
-                        .AddColumn("Notes");
-
-                    for (int i = 0; i < caseRows.Count; i++)
-                    {
-                        var row = caseRows[i];
-                        bool isSelected = i == selectedIndex;
-                        string style = isSelected ? "[bold blue]" : "";
-                        string end = isSelected ? "[/]" : "";
-
-                        table.AddRow(
-                            $"{style}{row.CaseId}{end}",
-                            $"{style}{row.Department}{end}",
-                            $"{style}{row.UserId}{end}",
-                            $"{style}{row.Date}{end}",
-                            $"{style}{row.Notes}{end}"
-                        );
-                    }
-
-                    AnsiConsole.Write(table);
-                    AnsiConsole.MarkupLine("\n[green]Use ↑↓ to navigate, [[Enter]] to resume, [[Esc]] to cancel.[/]");
-
-                    var key = Console.ReadKey(true).Key;
-                    switch (key)
-                    {
-                        case ConsoleKey.UpArrow:
-                            selectedIndex = (selectedIndex - 1 + caseRows.Count) % caseRows.Count;
-                            break;
-                        case ConsoleKey.DownArrow:
-                            selectedIndex = (selectedIndex + 1) % caseRows.Count;
-                            break;
-                        case ConsoleKey.Enter:
-                            Console.CursorVisible = true;
-                            string selectedCaseId = caseRows[selectedIndex].CaseId;
-                            string selectedDepartment = caseRows[selectedIndex].Department;
-                            string selectedNotes = caseRows[selectedIndex].Notes;
-
-                            // ✅ Log the case access in audit trail
-                            AuditLogger.Log(userId, AuditAction.AccessCase, $"Accessed case: {selectedCaseId} in {selectedDepartment} with notes: {(string.IsNullOrWhiteSpace(selectedNotes) ? "None" : selectedNotes)}");
-
-                            MainMenu.Show(selectedCaseId, userId, true); // true = show summary even for existing case
-                            return null;
-                        case ConsoleKey.Escape:
-                            return null;
-                    }
-                }
+                    CaseId = caseId,
+                    Department = department,
+                    UserId = caseOwnerId,
+                    Date = formattedDate,
+                    Notes = notes
+                });
             }
 
-            private static string PromptWithEsc(string label)
+            if (caseRows.Count == 0)
             {
+                AnsiConsole.MarkupLine("[red]⚠️ No valid case folders found.[/]");
+                return null;
+            }
+
+            int selectedIndex = 0;
+            Console.CursorVisible = false;
+
+            while (true)
+            {
+                AnsiConsole.Clear();
+                Console.CursorVisible = false;
+                AsciiTitle.Render("ForenSync");
+
+                var table = new Table()
+                    .Border(TableBorder.Rounded)
+                    .Title("[bold yellow underline]Available Cases[/]")
+                    .AddColumn("Title")
+                    .AddColumn("Department")
+                    .AddColumn("User ID")
+                    .AddColumn("Date Created")
+                    .AddColumn("Notes");
+
+                for (int i = 0; i < caseRows.Count; i++)
+                {
+                    var row = caseRows[i];
+                    bool isSelected = i == selectedIndex;
+                    string style = isSelected ? "[bold blue]" : "";
+                    string end = isSelected ? "[/]" : "";
+
+                    table.AddRow(
+                        $"{style}{row.CaseId}{end}",
+                        $"{style}{row.Department}{end}",
+                        $"{style}{row.UserId}{end}",
+                        $"{style}{row.Date}{end}",
+                        $"{style}{row.Notes}{end}"
+                    );
+                }
+
+                AnsiConsole.Write(table);
+                AnsiConsole.MarkupLine("\n[green]Use ↑↓ to navigate, [[Enter]] to resume, [[Esc]] to cancel.[/]");
+
+                var key = Console.ReadKey(true).Key;
+                switch (key)
+                {
+                    case ConsoleKey.UpArrow:
+                        selectedIndex = (selectedIndex - 1 + caseRows.Count) % caseRows.Count;
+                        break;
+                    case ConsoleKey.DownArrow:
+                        selectedIndex = (selectedIndex + 1) % caseRows.Count;
+                        break;
+                    case ConsoleKey.Enter:
+                        Console.CursorVisible = true;
+                        string selectedCaseId = caseRows[selectedIndex].CaseId;
+                        string selectedDepartment = caseRows[selectedIndex].Department;
+                        string selectedNotes = caseRows[selectedIndex].Notes;
+
+                        AuditLogger.Log(userId, AuditAction.AccessCase, $"Accessed case: {selectedCaseId} in {selectedDepartment} with notes: {(string.IsNullOrWhiteSpace(selectedNotes) ? "None" : selectedNotes)}");
+
+                        MainMenu.Show(selectedCaseId, userId, true);
+                        return null;
+                    case ConsoleKey.Escape:
+                        return null;
+                }
+            }
+        }
+
+        private static string PromptWithEsc(string label)
+        {
             Console.CursorVisible = false;
             AnsiConsole.Markup($"[white]{label}[/] ");
-                var buffer = new StringBuilder();
+            var buffer = new StringBuilder();
 
-                while (true)
-                {
+            while (true)
+            {
                 Console.CursorVisible = false;
-
                 var key = Console.ReadKey(true);
 
                 if (key.Key == ConsoleKey.Escape)
                 {
                     AnsiConsole.Clear();
-                    return null; // ✅ Just cancel input
+                    return null;
                 }
                 else if (key.Key == ConsoleKey.Enter)
-                    {
-                        Console.WriteLine();
-                        return buffer.ToString().Trim();
-                    }
-                    else if (key.Key == ConsoleKey.Backspace && buffer.Length > 0)
-                    {
-                        buffer.Length--;
-                        Console.Write("\b \b");
-                    }
-                    else if (!char.IsControl(key.KeyChar))
-                    {
-                        buffer.Append(key.KeyChar);
-                        Console.Write(key.KeyChar);
-                    }
+                {
+                    Console.WriteLine();
+                    return buffer.ToString().Trim();
+                }
+                else if (key.Key == ConsoleKey.Backspace && buffer.Length > 0)
+                {
+                    buffer.Length--;
+                    Console.Write("\b \b");
+                }
+                else if (!char.IsControl(key.KeyChar))
+                {
+                    buffer.Append(key.KeyChar);
+                    Console.Write(key.KeyChar);
                 }
             }
-
+        }
     }
 }

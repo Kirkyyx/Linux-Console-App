@@ -1,14 +1,22 @@
 ﻿using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.Data.Sqlite;
 
 namespace ForenSync_Console_App.Data
 {
     public static class UserAuthenticator
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static bool ValidateUser(string userId, string password)
         {
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+            string dbPath = GetDbPath();
 
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
@@ -29,10 +37,10 @@ namespace ForenSync_Console_App.Data
         {
             if (!ValidateUser(userId, password))
             {
-                return null; // ❌ Invalid credentials — no session started
+                return null;
             }
 
-            string sessionId = SessionLogger.StartSession(userId); // ✅ Track login
+            string sessionId = SessionLogger.StartSession(userId);
             return sessionId;
         }
     }

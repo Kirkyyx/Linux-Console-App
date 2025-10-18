@@ -2,23 +2,52 @@
 using ForenSync_Console_App.Data;
 using Spectre.Console;
 using System;
+using System.Diagnostics;
+using System.IO;
 
 namespace ForenSync_Console_App.UI
 {
     public static class LoginPage
     {
-
         private class LoginField
         {
-
             public string Label { get; set; }
             public string Value { get; set; } = "";
             public bool IsSecret { get; set; } = false;
         }
 
+        private static void PowerOffSystem()
+        {
+            try
+            {
+                string scriptPath = "/home/forensync/Documents/poweroff.sh";
+
+                if (!File.Exists(scriptPath))
+                {
+                    AnsiConsole.MarkupLine($"[red]❌ Shutdown script not found at: {scriptPath}[/]");
+                    return;
+                }
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "sudo",
+                    Arguments = scriptPath,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                });
+
+                AnsiConsole.MarkupLine("[yellow]⚠️  System shutting down...[/]");
+            }
+            catch (Exception ex)
+            {
+                AnsiConsole.MarkupLine($"[red]❌ Poweroff failed: {ex.Message}[/]");
+            }
+        }
+
         public static void PromptCredentials()
         {
-
             AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
@@ -33,7 +62,8 @@ namespace ForenSync_Console_App.UI
             if (action == "🚪 Exit")
             {
                 AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
-                Environment.Exit(0);
+                PowerOffSystem();
+                return;
             }
 
             bool showError = false;
@@ -57,7 +87,6 @@ namespace ForenSync_Console_App.UI
                         AnsiConsole.MarkupLine("[red]❌ Invalid credentials. Please try again.[/]\n");
 
                     AnsiConsole.MarkupLine("[green]Use ↑↓ to navigate, [[C]] to clear, [[F10]] to submit, [[Esc]] to exit.[/]\n");
-
 
                     for (int i = 0; i < fields.Length; i++)
                     {
@@ -84,7 +113,8 @@ namespace ForenSync_Console_App.UI
                     else if (key.Key == ConsoleKey.Escape)
                     {
                         AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
-                        Environment.Exit(0);
+                        PowerOffSystem();
+                        return;
                     }
                 }
 
@@ -94,7 +124,8 @@ namespace ForenSync_Console_App.UI
                 if (userId.Equals("exit", StringComparison.OrdinalIgnoreCase))
                 {
                     AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
-                    Environment.Exit(0);
+                    PowerOffSystem();
+                    return;
                 }
 
                 AnsiConsole.Status()
@@ -136,7 +167,7 @@ namespace ForenSync_Console_App.UI
                 AsciiTitle.Render("ForenSync");
                 AnsiConsole.MarkupLine("[green]✅ Login successful![/]\n");
                 AnsiConsole.MarkupLine("────────────────────────────────────────────");
-                AnsiConsole.MarkupLine("[green]Use ↑↓ to navigate, [[Enter]] to select, [[Esc]] to return to login.[/]\n");
+                AnsiConsole.MarkupLine("[green]Use ↑↓ to navigate, [[Enter]] to select, [[Esc]] to exit system.[/]\n");
                 AnsiConsole.MarkupLine("[bold blue]🧭 Session Options: Choose to proceed:[/]\n");
 
                 for (int i = 0; i < options.Length; i++)
@@ -167,11 +198,20 @@ namespace ForenSync_Console_App.UI
 
                             case "📂 Load existing case":
                                 string selectedCaseId = CaseSession.SelectExistingCase(userId);
-                                if (!string.IsNullOrEmpty(selectedCaseId))
+
+                                if (string.IsNullOrWhiteSpace(selectedCaseId))
                                 {
-                                    MainMenu.Show(selectedCaseId, userId, false);
+                                    AnsiConsole.MarkupLine("[red]❌ No case selected. Cannot proceed.[/]");
+                                    return;
                                 }
-                                break;
+
+                                string baseCasesFolder = "/mnt/forensync/publish-windows/cases";
+                                string resolvedCasePath = Path.IsPathRooted(selectedCaseId)
+                                    ? selectedCaseId
+                                    : Path.Combine(baseCasesFolder, selectedCaseId);
+
+                                MainMenu.Show(resolvedCasePath, userId, false);
+                                return;
 
                             case "⏭️ Skip setup and open to main menu":
                                 MainMenu.Show(null, userId, false);
@@ -180,8 +220,8 @@ namespace ForenSync_Console_App.UI
                         break;
 
                     case ConsoleKey.Escape:
-                        AnsiConsole.Clear();
-                        PromptCredentials();
+                        AnsiConsole.MarkupLine("\n[red]👋 Exiting ForenSync. Stay safe out there.[/]");
+                        PowerOffSystem();
                         return;
                 }
             }

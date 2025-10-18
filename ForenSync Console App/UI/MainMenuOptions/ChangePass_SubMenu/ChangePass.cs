@@ -3,6 +3,8 @@ using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using System;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions
 {
@@ -13,6 +15,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             public string Label { get; set; }
             public string Value { get; set; } = "";
             public bool IsSecret { get; set; } = false;
+        }
+
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
         }
 
         private static bool IsPasswordValid(string password)
@@ -27,7 +36,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             return score >= 2;
         }
 
-        public static void Render(string caseId, string userId, bool isNewCase)
+        public static void Render(string caseFolderPath, string userId, bool isNewCase)
         {
             var fields = new[]
             {
@@ -67,7 +76,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                     fields[fieldIndex].Value += key.KeyChar;
                 else if (key.Key == ConsoleKey.Escape)
                 {
-                    MainMenu.Show(caseId, userId, isNewCase);
+                    ReturnToMain(caseFolderPath, userId, isNewCase);
                     return;
                 }
             }
@@ -84,7 +93,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ New passwords do not match.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
@@ -93,7 +102,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ New password cannot be the same as old password.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
@@ -103,11 +112,11 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[grey]Tip: Strong passwords often include all three.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+            string dbPath = GetDbPath();
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
 
@@ -122,7 +131,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                 AnsiConsole.MarkupLine("[red]❌ Old password is incorrect.[/]");
                 AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
                 Console.ReadKey(true);
-                MainMenu.Show(caseId, userId, isNewCase);
+                ReturnToMain(caseFolderPath, userId, isNewCase);
                 return;
             }
 
@@ -136,7 +145,18 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
             AnsiConsole.MarkupLine("[green]✅ Password successfully updated.[/]");
             AnsiConsole.MarkupLine("[grey]Press any key to return to Main Menu...[/]");
             Console.ReadKey(true);
-            MainMenu.Show(caseId, userId, isNewCase);
+            ReturnToMain(caseFolderPath, userId, isNewCase);
+        }
+
+        private static void ReturnToMain(string caseFolderPath, string userId, bool isNewCase)
+        {
+            if (string.IsNullOrWhiteSpace(caseFolderPath))
+            {
+                AnsiConsole.MarkupLine("[red]❌ No case folder available. Cannot return to main menu.[/]");
+                return;
+            }
+
+            MainMenu.Show(caseFolderPath, userId, isNewCase);
         }
     }
 }

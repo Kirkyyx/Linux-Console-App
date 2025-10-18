@@ -9,23 +9,31 @@ using System.Security.Cryptography;
 using Spectre.Console;
 using ForenSync.Utils;
 using Microsoft.Data.Sqlite;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
 {
     public static class ViewNetworkConnections
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Show(string currentCasePath, string userId)
         {
             AnsiConsole.Clear();
             Console.CursorVisible = false;
+            AnsiConsole.MarkupLine("[grey]Entered ViewNetworkConnections.Show()[/]");
             AsciiTitle.Render("Network Connections");
 
             TcpConnectionInformation[] connections;
 
             try
             {
-                connections = IPGlobalProperties.GetIPGlobalProperties()
-                    .GetActiveTcpConnections();
+                connections = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpConnections();
             }
             catch (Exception ex)
             {
@@ -33,11 +41,16 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 return;
             }
 
-            // Bar Chart: Connection states
             var stateGroups = connections
                 .GroupBy(c => c.State)
                 .Select(g => new BarChartItem(g.Key.ToString(), g.Count(), Color.Yellow))
                 .ToList();
+
+            if (stateGroups.Count == 0)
+            {
+                AnsiConsole.MarkupLine("[red]❌ No active TCP connections found.[/]");
+                return;
+            }
 
             AnsiConsole.Write(new BarChart()
                 .Width(60)
@@ -45,7 +58,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 .CenterLabel()
                 .AddItems(stateGroups));
 
-            // Tree View: Top remote IPs
             var ipGroups = connections
                 .Where(c => !c.RemoteEndPoint.Address.Equals(IPAddress.Any))
                 .GroupBy(c => c.RemoteEndPoint.Address.ToString())
@@ -65,7 +77,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
 
             AnsiConsole.Write(root);
 
-            // Table: Full connection list
             var table = new Table()
                 .RoundedBorder()
                 .AddColumn("Local")
@@ -92,7 +103,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 .Padding(1, 1)
                 .BorderStyle(new Style(Color.Blue)));
 
-            // Snapshot logic
             AnsiConsole.MarkupLine("\n[green][[S]][/]: Save snapshot   [green][[Esc]][/]: Return to Tools");
 
             var key = EvidenceWriter.TryReadKey();
@@ -104,7 +114,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                     AnsiConsole.MarkupLine("\n[red]⚠️ No active case detected. This session is not linked to any case.[/]");
                     AnsiConsole.MarkupLine("[grey]Press [bold]Enter[/] to return to Tools.[/]");
                     Console.ReadKey(true);
-                    Tools.Show(null, userId, false);
+                    Tools.Show("", userId, false); // prevent fallback to login
                     return;
                 }
 
@@ -130,7 +140,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 string canonicalEntry = $"{caseId}|snapshot|ForenSync | ViewNetworkConnections|{outputPathRelative}|{hash}|{createdAt}";
                 string entryHash = ComputeSha256(canonicalEntry);
 
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                string dbPath = GetDbPath();
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
@@ -152,6 +162,11 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.Tools_SubMenu
                 AnsiConsole.MarkupLine("\n[green]✅ Snapshot saved successfully![/]");
                 AnsiConsole.MarkupLine($"[grey]Saved to:[/] [bold]{fullPath}[/]");
                 AnsiConsole.MarkupLine($"[grey]SHA-256:[/] [blue]{hash}[/]");
+            }
+            else if (key?.Key == ConsoleKey.Escape)
+            {
+                Tools.Show(currentCasePath ?? "", userId, false); // fallback-safe
+                return;
             }
         }
 

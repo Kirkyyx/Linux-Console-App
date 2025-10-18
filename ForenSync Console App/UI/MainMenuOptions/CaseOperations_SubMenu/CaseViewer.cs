@@ -4,11 +4,19 @@ using Spectre.Console;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
 {
     public static class CaseViewer
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Show(string caseId, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
@@ -68,7 +76,13 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
                             : $"Loaded existing case: {selected.CaseId}";
 
                         AuditLogger.Log(userId, AuditAction.AccessCase, action);
-                        MainMenu.Show(selected.CaseId, userId, true);
+
+                        string baseCasesFolder = "/mnt/forensync/publish-windows/cases";
+                        string resolvedCasePath = Path.IsPathRooted(selected.CaseId)
+                            ? selected.CaseId
+                            : Path.Combine(baseCasesFolder, selected.CaseId);
+
+                        MainMenu.Show(resolvedCasePath, userId, true);
                         return;
 
                     case ConsoleKey.Escape:
@@ -84,8 +98,8 @@ namespace ForenSync_Console_App.UI.MainMenuOptions.CaseOperations_SubMenu
 
         private static List<CaseRow> LoadValidCases()
         {
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
-            string casesRoot = Path.Combine(AppContext.BaseDirectory, "Cases");
+            string dbPath = GetDbPath();
+            string casesRoot = "/mnt/forensync/publish-windows/cases";
 
             var caseRows = new List<CaseRow>();
             using var connection = new SqliteConnection($"Data Source={dbPath}");

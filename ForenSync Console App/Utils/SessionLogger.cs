@@ -1,18 +1,26 @@
 ﻿using Microsoft.Data.Sqlite;
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.Data
 {
     public static class SessionLogger
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static string StartSession(string userId)
         {
             string sessionId = $"SESS_{Guid.NewGuid().ToString().Substring(0, 8)}";
             string loginTime = DateTime.Now.ToString("MM/dd/yyyy | HH:mm:ss");
             string terminalEnv = Environment.OSVersion.Platform.ToString().ToLower();
 
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+            string dbPath = GetDbPath();
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
 
@@ -34,7 +42,7 @@ namespace ForenSync_Console_App.Data
         {
             string logoutTime = DateTime.Now.ToString("MM/dd/yyyy | HH:mm:ss");
 
-            string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+            string dbPath = GetDbPath();
             using var connection = new SqliteConnection($"Data Source={dbPath}");
             connection.Open();
 

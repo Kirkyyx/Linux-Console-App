@@ -2,11 +2,19 @@
 using System.IO;
 using System.Text;
 using Microsoft.Data.Sqlite;
+using System.Runtime.InteropServices;
 
 namespace ForenSync.Utils
 {
     public static class ErrorLogger
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         /// <summary>
         /// Logs an error to the error_logs table with full context and timestamp.
         /// </summary>
@@ -16,7 +24,7 @@ namespace ForenSync.Utils
             {
                 string createdAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
                 string canonical = $"{userId}|{action}|{createdAt}|{message}|{context}";
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                string dbPath = GetDbPath();
 
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();

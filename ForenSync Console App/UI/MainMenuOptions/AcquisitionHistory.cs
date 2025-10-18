@@ -1,31 +1,32 @@
 ﻿using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions
 {
     public static class AcquisitionHistory
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Show(string caseId, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
-            if (isNewCase) // Show summary only for new cases 
+            if (isNewCase)
             {
                 Console.WriteLine("🆕 Starting New Case\n");
 
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
-                string connectionString = $"Data Source={dbPath}";
-
-                using var connection = new SqliteConnection(connectionString);
+                string dbPath = GetDbPath();
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
-                // Query to get case details along with user info
                 string query = @"
                     SELECT 
                         c.case_id,
@@ -54,7 +55,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                         ? createdDate.ToString("MMM dd, yyyy")
                         : rawDate;
 
-                    // Display the case summary
                     Console.WriteLine("📋 Case Summary:");
                     Console.WriteLine("───────────────────────────────────────────────────────────────────────────");
                     Console.WriteLine($"{id} | {user} ({role}) | Created: {formattedDate}");
@@ -74,6 +74,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
 
             AnsiConsole.MarkupLine("[cyan]📂 Main Menu > Acquisition History [/]");
             AnsiConsole.MarkupLine("────────────────────────────────────────────");
+
             var choice = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title("[green]Select an option:[/]")
@@ -84,6 +85,7 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                         "🗂️ Export Acquisition Reports",
                         "🔙 Back to Main Menu"
                     }));
+
             switch (choice)
             {
                 case "📜 View Acquisition Logs":
@@ -95,7 +97,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                     break;
 
                 case "🔙 Back to Main Menu":
-                    //bool isNewCase = true; // for the Main Menu to show the summary if returning from Acquisition History
                     MainMenu.Show(caseId, userId, isNewCase);
                     break;
 

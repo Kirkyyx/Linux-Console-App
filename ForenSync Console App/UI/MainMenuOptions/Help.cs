@@ -2,30 +2,33 @@
 using Spectre.Console;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI.MainMenuOptions
 {
     public static class Help
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Show(string caseId, string userId, bool isNewCase)
         {
             AnsiConsole.Clear();
             AsciiTitle.Render("ForenSync");
 
-            if (isNewCase) // Show summary only for new cases 
+            if (isNewCase)
             {
                 Console.WriteLine("🆕 Starting New Case\n");
 
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
-                string connectionString = $"Data Source={dbPath}";
-
-                using var connection = new SqliteConnection(connectionString);
+                string dbPath = GetDbPath();
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
-                // Query to get case details along with user info
                 string query = @"
                     SELECT 
                         c.case_id,
@@ -54,7 +57,6 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                         ? createdDate.ToString("MMM dd, yyyy")
                         : rawDate;
 
-                    // Display the case summary
                     Console.WriteLine("📋 Case Summary:");
                     Console.WriteLine("───────────────────────────────────────────────────────────────────────────");
                     Console.WriteLine($"{id} | {user} ({role}) | Created: {formattedDate}");
@@ -74,15 +76,16 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
 
             AnsiConsole.MarkupLine("[cyan]📂 Main Menu > Help [/]");
             AnsiConsole.MarkupLine("────────────────────────────────────────────");
+
             var choice = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title("[white]Select an option:[/]")
-                    .PageSize(4) // ⬅️ Increase page size to fit 4 options
+                    .PageSize(5)
                     .AddChoices(new[]
                     {
                         "📖 View Documentation",
                         "💬 Contact Support",
-                        "ℹ️ About ForenSync",       // ✅ Add this line
+                        "ℹ️ About ForenSync",
                         "📜 View Terms of Use",
                         "🔙 Back to Main Menu"
                     }));
@@ -93,27 +96,29 @@ namespace ForenSync_Console_App.UI.MainMenuOptions
                     Help_SubMenu.ViewDocumentation.Show();
                     Show(caseId, userId, isNewCase);
                     break;
+
                 case "💬 Contact Support":
                     Help_SubMenu.ContactSupport.Show();
                     Show(caseId, userId, isNewCase);
                     break;
+
                 case "ℹ️ About ForenSync":
                     Help_SubMenu.About.Show();
                     Show(caseId, userId, isNewCase);
                     break;
+
                 case "📜 View Terms of Use":
                     Help_SubMenu.TermsOfUse.Show();
                     Show(caseId, userId, isNewCase);
                     break;
 
-
-                    break;
                 case "🔙 Back to Main Menu":
-                    //bool isNewCase = true; // for the Main Menu to show the summary if returning from Help
                     MainMenu.Show(caseId, userId, isNewCase);
                     break;
+
                 default:
                     AnsiConsole.MarkupLine("[red]Invalid choice. Please try again.[/]");
+                    Show(caseId, userId, isNewCase);
                     break;
             }
         }

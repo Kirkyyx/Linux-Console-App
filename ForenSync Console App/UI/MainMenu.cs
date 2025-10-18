@@ -5,34 +5,48 @@ using Microsoft.Data.Sqlite;
 using Spectre.Console;
 using System;
 using System.Collections.Generic;
-using System.Data;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-
+using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ForenSync_Console_App.UI
 {
     public static class MainMenu
     {
+        private static string GetDbPath()
+        {
+            return RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                ? Path.Combine(AppContext.BaseDirectory, "forensync.db")
+                : "/mnt/forensync/publish-windows/forensync.db";
+        }
+
         public static void Show(string caseId, string userId, bool isNewCase)
         {
-            string role = ""; // Declare role
+            string role = "";
             Console.Clear();
             AsciiTitle.Render("ForenSync");
 
-            if (isNewCase) // Show summary only for new cases
+            string baseCasesFolder = "/mnt/forensync/publish-windows/cases";
+            string resolvedCasePath = string.IsNullOrWhiteSpace(caseId)
+                ? null
+                : Path.IsPathRooted(caseId)
+                    ? caseId
+                    : Path.Combine(baseCasesFolder, caseId);
+
+            if (string.IsNullOrWhiteSpace(resolvedCasePath))
+            {
+                AnsiConsole.MarkupLine("[red]❌ No case folder available. Cannot proceed.[/]");
+                return;
+            }
+
+            if (isNewCase)
             {
                 Console.WriteLine("🆕 Starting New Case\n");
 
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
-                string connectionString = $"Data Source={dbPath}";
-
-                using var connection = new SqliteConnection(connectionString);
+                string dbPath = GetDbPath();
+                using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
-                // Query to get case details along with user info
-                string query = @" 
+                string query = @"
                     SELECT 
                         c.case_id,
                         u.firstname || ' ' || u.lastname AS full_name,
@@ -44,11 +58,10 @@ namespace ForenSync_Console_App.UI
                     LIMIT 1";
 
                 using var command = new SqliteCommand(query, connection);
-                command.Parameters.AddWithValue("@caseId", caseId);
+                command.Parameters.AddWithValue("@caseId", Path.GetFileName(resolvedCasePath));
 
                 using var reader = command.ExecuteReader();
 
-               
                 if (reader.Read())
                 {
                     string id = reader.GetString(0);
@@ -60,8 +73,7 @@ namespace ForenSync_Console_App.UI
                     string formattedDate = DateTime.TryParse(rawDate, out createdDate)
                         ? createdDate.ToString("MMM dd, yyyy")
                         : rawDate;
-                    
-                    // Display the case summary
+
                     Console.WriteLine("📋 Case Summary:");
                     Console.WriteLine("───────────────────────────────────────────────────────────────────────────");
                     Console.WriteLine($"{id} | {user} ({role}) | Created: {formattedDate}");
@@ -79,11 +91,9 @@ namespace ForenSync_Console_App.UI
                 Console.WriteLine("📂 Welcome Back\n");
             }
 
-           
-
             try
             {
-                string dbPath = Path.Combine(AppContext.BaseDirectory, "forensync.db");
+                string dbPath = GetDbPath();
                 using var connection = new SqliteConnection($"Data Source={dbPath}");
                 connection.Open();
 
@@ -99,17 +109,12 @@ namespace ForenSync_Console_App.UI
                 AnsiConsole.MarkupLine($"[red]⚠️ Failed to retrieve user role:[/] {ex.Message}");
             }
 
-
-            // Menu logic goes here...
-
             Console.ForegroundColor = ConsoleColor.Cyan;
-
             Console.WriteLine("📂 Main Menu");
             Console.WriteLine("────────────────────────────────────────────");
             Console.ResetColor();
 
             AnsiConsole.MarkupLine("[green]Use the [bold]↑[/] and [bold]↓[/] arrow keys to navigate. Press [bold]Enter[/] to select an option.[/]\n");
-
 
             var menuOptions = new List<string>
             {
@@ -122,26 +127,24 @@ namespace ForenSync_Console_App.UI
                 "🚪 Exit"
             };
 
-
             var choice = AnsiConsole.Prompt(
                 new SelectionPrompt<string>()
                     .Title("[white]Choose an option to continue:[/]")
                     .PageSize(8)
-                    .AddChoices(menuOptions)
-            );
+                    .AddChoices(menuOptions));
 
             switch (choice)
             {
                 case "🧭 Case Operations":
-                    CaseOperations.Show(caseId, userId, isNewCase);
+                    CaseOperations.Show(resolvedCasePath, userId, isNewCase);
                     break;
 
                 case "🛠️ Tools":
-                    Tools.Show(caseId, userId, isNewCase);
+                    Tools.Show(resolvedCasePath, userId, isNewCase);
                     break;
 
                 case "💻 Device Info":
-                    DeviceInfo.Show(caseId, userId, isNewCase);
+                    DeviceInfo.Show(resolvedCasePath, userId, isNewCase);
                     break;
 
                 case "👤 Update User Access":
@@ -149,25 +152,24 @@ namespace ForenSync_Console_App.UI
                     {
                         AnsiConsole.MarkupLine("[red]❌ Access denied. Admins only.[/]");
                         Console.ReadLine();
-                        Show(caseId, userId, false); // ✅ Return with context
+                        Show(resolvedCasePath, userId, false);
                         return;
                     }
-                    SyncUser.Render(caseId, userId, isNewCase); // ✅ Pass full context
+                    SyncUser.Render(resolvedCasePath, userId, isNewCase);
                     break;
-
 
                 case "[grey]👤 Update User Access (disabled)[/]":
                     AnsiConsole.MarkupLine("[red]❌ This option is disabled for non-admin users.[/]");
                     Console.ReadLine();
-                    Show(caseId, userId, false);
+                    Show(resolvedCasePath, userId, false);
                     return;
 
                 case "🔑 Change My Password":
-                    ChangePassword.Render(caseId, userId, isNewCase);
+                    ChangePassword.Render(resolvedCasePath, userId, isNewCase);
                     break;
 
                 case "❓ Help":
-                    Help.Show(caseId, userId, isNewCase);
+                    Help.Show(resolvedCasePath, userId, isNewCase);
                     break;
 
                 case "🚪 Exit":
@@ -183,24 +185,20 @@ namespace ForenSync_Console_App.UI
                     {
                         AnsiConsole.Clear();
                         AnsiConsole.MarkupLine("[green]🔄 Returning to login screen...[/]");
-                        System.Threading.Thread.Sleep(1500); // Optional UX pause
-                        LoginPage.PromptCredentials(); // ✅ Return to login
+                        System.Threading.Thread.Sleep(1500);
+                        LoginPage.PromptCredentials();
                     }
                     else
                     {
                         Console.Clear();
-                        Show(caseId, userId, false); // ✅ Reload main menu without summary
+                        Show(resolvedCasePath, userId, false);
                     }
                     break;
 
-
-                // Add other cases later
                 default:
                     AnsiConsole.MarkupLine($"[red]→ Option not yet implemented: {choice}[/]");
                     break;
             }
-
         }
     }
-
 }

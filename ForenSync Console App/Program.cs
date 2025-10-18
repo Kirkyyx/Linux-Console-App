@@ -2,30 +2,44 @@
 using ForenSync_Console_App.UI;
 using ForenSync_Console_App.UI.MainMenuOptions.Help_SubMenu;
 using Spectre.Console;
+using System;
 using System.IO;
 using System.Text;
 
 class Program
 {
-    private const string TermsFileName = "terms.accepted";
+    private static readonly string TermsFilePath = "/mnt/forensync/terms.accepted";
 
     static void Main(string[] args)
     {
         Console.OutputEncoding = Encoding.UTF8;
         Console.InputEncoding = Encoding.UTF8;
 
+        ShowBanner();
+
         if (!HasAcceptedTerms())
         {
             ShowTermsAndPromptUser();
         }
 
+        if (!IsRunningAsRoot())
+        {
+            AnsiConsole.MarkupLine("[red]⚠ ForenSyncCLI should be run with elevated privileges (sudo) for full functionality.[/]");
+        }
+
         LoginPage.PromptCredentials();
+    }
+
+    static void ShowBanner()
+    {
+        AnsiConsole.MarkupLine("[bold cyan]ForenSync Console App[/] [grey](v1.0.0)[/]");
+        AnsiConsole.MarkupLine($"[grey]Started at:[/] {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        AnsiConsole.WriteLine();
     }
 
     static bool HasAcceptedTerms()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, TermsFileName);
-        return File.Exists(path);
+        return File.Exists(TermsFilePath);
     }
 
     static void ShowTermsAndPromptUser()
@@ -53,7 +67,11 @@ class Program
 
     static void SaveTermsAcceptance()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, TermsFileName);
-        File.WriteAllText(path, $"Accepted: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        File.WriteAllText(TermsFilePath, $"Accepted: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+    }
+
+    static bool IsRunningAsRoot()
+    {
+        return Environment.UserName == "root" || Environment.GetEnvironmentVariable("USER") == "root";
     }
 }
